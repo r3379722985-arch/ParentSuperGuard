@@ -1,5 +1,7 @@
 package com.custom.parentguard
 
+import android.content.Context
+import android.media.MediaScannerConnection
 import android.os.Environment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,9 +50,10 @@ object ApkResidueScanner {
         found.values.sortedByDescending { it.lastModifiedMs }
     }
 
-    suspend fun deleteSelectedApks(paths: Set<String>): Pair<Int, Long> = withContext(Dispatchers.IO) {
+    suspend fun deleteSelectedApks(context: Context, paths: Set<String>): Pair<Int, Long> = withContext(Dispatchers.IO) {
         var deletedCount = 0
         var freedBytes = 0L
+        val deletedPaths = mutableListOf<String>()
         for (p in paths) {
             try {
                 val f = File(p)
@@ -59,8 +62,20 @@ object ApkResidueScanner {
                     if (f.delete()) {
                         deletedCount++
                         freedBytes += size
+                        deletedPaths.add(f.absolutePath)
                     }
                 }
+            } catch (_: Exception) {
+            }
+        }
+        if (deletedPaths.isNotEmpty()) {
+            try {
+                MediaScannerConnection.scanFile(
+                    context.applicationContext ?: context,
+                    deletedPaths.toTypedArray(),
+                    null,
+                    null
+                )
             } catch (_: Exception) {
             }
         }

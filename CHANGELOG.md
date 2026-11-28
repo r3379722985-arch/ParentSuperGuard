@@ -1,26 +1,20 @@
 # 更新日志（Changelog）
 
-## v7.5（F1～F13 审查清单全项收口版）
-严格按真机审查清单逐条修复 F1～F13（P1×2、P2×6、P3×5），**零改动**已真机验证通过的清理状态机、无障碍 meta-data、ADB 字符串拼装、白名单编解码与构建签名配置：
+## v7.5.1（第 2 轮真机审查 N1～N9 精修版）
+在真机已跑通「无感模式 5 秒清 3 个 + 精准还原无障碍 + 保护名单生效」的基础上，修复第 2 轮审查清单全部 9 条细节：
 
-* **[F1/F9/F13]** 残留 `.apk` 清理改为默认全不选（提供「全选可见」按钮与统一常量 `APK_VISIBLE_LIMIT = 15`），按修改时间倒序排列，删除确认框列出最多 10 个文件名与日期范围；补全 `Download/Weixin` 与 `tencent/MicroMsg/Download` 并移除 `Documents`；清理未用 `context` 告警。
-* **[F2]** 无感模式绑定等待由 2.6 秒放宽至 6 秒，超时不再丢弃队列或误弹手动弹窗，保留队列等待 `onServiceConnected` 自动接管；`resetIfServiceNotEnabled(context)` 改为真实检测服务状态 + 90 秒卡死兜底。
-* **[F3]** 通过 `tools:node="remove"` 裁剪 `WorkManager` 默认合并的 `FOREGROUND_SERVICE` 权限，并在 `README.md` / `PRIVACY.md` 透明说明调度权限。
-* **[F4/F11]** 每周提醒首次检查提前至开启后 2 分钟（之后每 7 天一次），新增「立即试一下提醒」测试按钮；权限回调改为读取实时 `GuardStore.config.value`。
-* **[F5/F6]** 修复 `ElderVoiceHelper` TTS 构造器同步回调自引用问题（延后至主线程读 `activeTts`），新增 `setLanguage(Locale.CHINA)` 缺失中文语音包检测与一次性提示。
-* **[F7/F8]** 长辈大字释放卡片追加未命中/已空/已保护跳过诚实明细；恢复关闭子女管理锁失败时的 `PinSaveResult.Failed` 错误提示。
-* **[F10/F12/F13]** 移除「复制 ADB 命令」的冗余全机重扫；移除 `CleanDiagLogger.ensureLoaded` 的 `.distinct()` 防吞行；删除 `dismissCleanResultNotice()` 重复赋值。
+* **[N1]** 统一版本号至 `v7.5.1`（`app/build.gradle.kts`、CI 工作流、`README.md`、版本卡片兜底与 ADB 脚本同步），合并 `CHANGELOG.md` 中重复的 `v7.5` 条目。
+* **[N2]** 修复点击「立即试一下提醒」授权通知权限时会顺手开启每周提醒开关的问题，测试提醒不再改动任何用户配置。
+* **[N3]** 重构 `ElderVoiceHelper`：移除共享字段 `pendingMessage`，将播报文本作为参数传递并在主线程核对 `activeTts === self`，同时兼顾同步构造回调防空与并发防串音。
+* **[N4]** `GuardStore.resetIfServiceNotEnabled(context, waitForBind)` 新增 `waitForBind` 参数与 `waitingSilentBind` 状态，仅无感等待绑定路径保留队列，普通路径与手动路径秒复位绝不卡 90 秒。
+* **[N5]** `ApkResidueScanner.deleteSelectedApks` 删除成功后调用 `MediaScannerConnection.scanFile` 通知媒体库，杜绝文件管理器残留已删条目。
+* **[N6]** 每周存储提醒通知渠道增加 `.setSound(null, null)` 并设置 `.setSilent(true)`，彻底做到无提示音、无震动。
+* **[N7/N8/N9]** `startCleanQueue` 在 `batch` 为空时不脏置位 `pendingExternalCleanInService`；APK 按钮文案明确为「全选可见的 15 个」；`onServiceConnected` 外置清理线程固定记录 `external_clean freed=...` 诊断日志（0 B 也记录）。
 
-## v7.5（v7.4 深度自检全项修复版）
-对 v7.4 新增的 7 项功能逐行复查，修复了 7 个在真机上会踩坑的真实 Bug（零改动已验证的清理状态机）：
-
-* **[P1-1] 修复桌面小组件冷启动误报“手机现在很干净”**：之前点击小组件启动时，`ON_RESUME` 正在扫缓存导致 `prepareFreshSnapshot()` 直接返回空快照；现改为跟踪挂起扫描任务 `Deferred` 并等待扫描完成，且仅在 `savedInstanceState == null` 处理冷启动 Intent、消费后复位，杜绝转屏重触发。
-* **[P1-2] 修复 ADB 无感模式遇“僵尸休眠无障碍”无法拉起 + 重复删外置文件**：当服务在系统设置里已是勾选态但进程已休眠时，`SecureAccessibilityHelper` 自动先静默移除再重新写入触发系统重新绑定；且在服务真正绑定前绝不提前删外置缩略图/日志，防止重复删除或中途回退误删。
-* **[P1-3] 修复无感模式中途点「停止」或按 Home 后无障碍未自动关闭**：开启「清完自动关闭无障碍」时，中途取消同样在 650ms 后自动调用 `disableSelf()` 与静默关闭，避免残留无障碍触发银行 App 弹窗。
-* **[P2-1] 修复通知栏图标使用 `<adaptive-icon>` 在部分安卓 11~15 机型白块/崩溃隐患**：新增专用纯白矢量通知图标 `res/drawable/ic_notif_shield.xml` 供每周提醒通知使用。
-* **[P2-2] 修复 ADB 授权状态灯不自动刷新**：`MainActivity.refreshAll()` 同步检测 `WRITE_SECURE_SETTINGS` 权限，在电脑跑完授权脚本回到手机无需重启 App 状态立刻变绿。
-* **[P2-3] 修复残留 `.apk` 列表超过 25 个时看不见却被默认勾选删除**：补齐「展开全部（共 N 个）」与「重新扫描」按钮，确保用户删除的每一个安装包都清晰可见。
-* **[P3-1] 语音播报生命周期与版本号兜底优化**：`ElderVoiceHelper` 改用 `UtteranceProgressListener` 播完立即释放资源并自动中断上一次未播完的实例，防并发重叠；修正版本卡片兜底文案为 `7.5`。
+## v7.5（v7.4 深度自检 + F1～F13 审查全项修复版）
+* 修复桌面小组件冷启动误报“手机现在很干净”、ADB 僵尸休眠服务唤醒、中途停止自动关闭无障碍、专用纯白通知小图标与 ADB 授权状态灯实时刷新。
+* 残留 `.apk` 清理改为默认全不选并按修改时间倒序排列，确认框列出文件名与日期范围；补全 `Download/Weixin` 与 `tencent/MicroMsg/Download` 并移除 `Documents`。
+* 无感绑定等待放宽至 6 秒；裁剪 `WorkManager` 合并的 `FOREGROUND_SERVICE` 权限并补充隐私说明；大字释放卡片追加诚实明细；恢复关闭管理锁错误提示。
 
 ## v7.4（终极家庭全能开源版：无感开关 + 桌面小组件 + 7 大长辈刚需升级）
 在不改动 v7.2/v7.3 已真机验证通过的核心清理状态机前提下，一次性合入社区口碑最佳的 7 项免 Root 实用增强，且严守物理级零联网、长辈主页极简与零震动原则：

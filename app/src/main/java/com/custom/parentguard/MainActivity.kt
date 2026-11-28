@@ -257,7 +257,7 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                     GuardStore.markRestrictedConfirmed(context, true)
                 }
                 if (GuardStore.sessionActive && !CacheCleanAccessibilityService.isServiceRunning()) {
-                    GuardStore.resetIfServiceNotEnabled(context)
+                    GuardStore.resetIfServiceNotEnabled(context, waitForBind = GuardStore.waitingSilentBind)
                 }
                 val fresh = SystemScanner.scanSnapshot(context)
                 snapshot = fresh
@@ -318,6 +318,7 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                         refreshAll()
                         return@launch
                     }
+                    GuardStore.markWaitingSilentBind(true)
                     if (SecureAccessibilityHelper.ensureCacheCleanServiceEnabledSilently(context)) {
                         var waited = 0
                         while (CacheCleanAccessibilityService.instance == null && waited < 6000) {
@@ -326,13 +327,15 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                         }
                         val bound = CacheCleanAccessibilityService.instance
                         if (bound != null) {
+                            GuardStore.markWaitingSilentBind(false)
                             bound.beginCacheQueueIfIdle()
                             return@launch
                         }
-                        // 开关已静默写入成功，只是系统绑定较慢：保留队列等待 onServiceConnected 自动接上，绝不丢弃队列
-                        GuardStore.postBanner("已帮你打开清理开关，稍等两秒再点一次「一键清理」就会自动开始（不用进设置）。")
+                        // 开关已静默写入成功，只是系统绑定较慢：保留队列等待 onServiceConnected 自动接上，文案与按钮状态保持一致
+                        GuardStore.postBanner("已帮你打开清理开关，正在等系统响应，请稍等几秒自动开始（若一直没动可点下方「停止清理」重试）。")
                         return@launch
                     }
+                    GuardStore.markWaitingSilentBind(false)
                     GuardStore.resetIfServiceNotEnabled(context)
                 }
                 needSwitchIsZombie = CacheCleanAccessibilityService.isEnabledInSettings(context)

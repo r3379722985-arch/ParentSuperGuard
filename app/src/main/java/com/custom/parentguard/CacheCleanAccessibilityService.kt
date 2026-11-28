@@ -135,11 +135,13 @@ class CacheCleanAccessibilityService : AccessibilityService() {
         GuardStore.setCleanServiceConnected(true)
         GuardStore.ensureLoaded(this)
         CleanDiagLogger.log(this, "service_connected rom=${rom.name} sessionActive=${GuardStore.sessionActive}")
+        GuardStore.markWaitingSilentBind(false)
         if (GuardStore.sessionActive) {
             if (GuardStore.consumePendingExternalCleanFlag()) {
                 Thread {
                     val freed = SystemScanner.cleanExternalSafeFilesSync()
                     if (freed > 0L) GuardStore.addExternalFreedBytes(freed)
+                    CleanDiagLogger.log(this, "external_clean freed=${SystemScanner.formatBytes(freed)}")
                 }.start()
             }
             openNextCacheTarget()

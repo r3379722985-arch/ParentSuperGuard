@@ -9,15 +9,15 @@ import java.util.Locale
 
 /**
  * 离线中文语音播报（零联网、零权限、零震动）：
- * - [F5] 构造器回调通过 mainHandler.post 延后到下一轮主线程读取 activeTts，彻底避免构造器同步回调时自引用为 null 导致永不出声；
- * - [F6] 校验 setLanguage(Locale.CHINA) 返回值，手机缺少离线中文语音包时友好提示一次（不静默失败、不反复弹窗）；
+ * - [F5/N3] 通过 holder + mainHandler.post 将播报文本与当前 TTS 实例一并传给 onTtsReady，
+ *   既避免同步构造回调自引用为 null，又彻底消除并发调用共享字段串音；
+ * - [F6] 校验 setLanguage(Locale.CHINA) 返回值，缺少离线中文语音包时友好提示一次；
  * - 播完通过 UtteranceProgressListener 自动释放资源，附 12 秒安全兜底。
  */
 object ElderVoiceHelper {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeTts: TextToSpeech? = null
-    private var pendingMessage: String = ""
     private var fallbackShutdownRunnable: Runnable? = null
     @Volatile
     private var missingChineseWarned: Boolean = false
@@ -38,8 +38,11 @@ object ElderVoiceHelper {
         }
     }
 
-    private fun onTtsReady(status: Int) {
-        val tts = activeTts ?: return
+    private fun onTtsReady(status: Int, tts: TextToSpeech, message: String) {
+        if (activeTts !== tts) {
+            try { tts.shutdown() } catch (_: Exception) {}
+            return
+        }
         if (status != TextToSpeech.SUCCESS) {
             releaseActiveTts()
             return
@@ -68,7 +71,7 @@ object ElderVoiceHelper {
                     mainHandler.post { if (activeTts === tts) releaseActiveTts() }
                 }
             })
-            tts.speak(pendingMessage, TextToSpeech.QUEUE_FLUSH, null, "psg_voice_done")
+            tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "psg_voice_done")
             val r = Runnable {
                 if (activeTts === tts) releaseActiveTts()
             }
@@ -83,12 +86,17 @@ object ElderVoiceHelper {
         val appCtx = context.applicationContext ?: context
         mainHandler.post {
             releaseActiveTts()
-            pendingMessage = message
+            val holder = arrayOfNulls<TextToSpeech>(1)
             try {
-                val created = TextToSpeech(appCtx) { status ->
-                    mainHandler.post { onTtsReady(status) }
+                val tts = TextToSpeech(appCtx) { status ->
+                    // 先 post 到下一轮主线程，再读取 holder[0]，保证即使构造器内同步回调也能拿到有效实例
+                    mainHandler.post {
+                        val self = holder[0] ?: return@post
+                        onTtsReady(status, self, message)
+                    }
                 }
-                activeTts = created
+                holder[0] = tts
+                activeTts = tts
             } catch (_: Exception) {
                 releaseActiveTts()
             }

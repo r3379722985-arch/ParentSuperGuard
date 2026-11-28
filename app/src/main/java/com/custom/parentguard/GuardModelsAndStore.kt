@@ -228,6 +228,7 @@ object GuardStore {
     @Volatile var availBytesBeforeClean: Long = 0L; private set
     @Volatile var extFreedBeforeQueue: Long = 0L; private set
     @Volatile var pendingExternalCleanInService: Boolean = false; private set
+    @Volatile var waitingSilentBind: Boolean = false; private set
     @Volatile var sessionStartedAtMs: Long = 0L; private set
 
     private val recentLock = Any()
@@ -702,9 +703,10 @@ object GuardStore {
         skippedInSession = 0
         availBytesBeforeClean = availBeforeBytes
         extFreedBeforeQueue = extFreedBytes
-        pendingExternalCleanInService = deferExternalCleanToService
         sessionStartedAtMs = now
         sessionActive = batch.isNotEmpty()
+        pendingExternalCleanInService = sessionActive && deferExternalCleanToService
+        waitingSilentBind = false
         _bannerMessage.value = null
         _cleanState.value = CleanRunState(
             running = sessionActive,
@@ -719,6 +721,10 @@ object GuardStore {
     }
 
     fun currentApp(): AppCacheCandidate? = queue.getOrNull(queueIndex)
+
+    fun markWaitingSilentBind(waiting: Boolean) {
+        waitingSilentBind = waiting
+    }
 
     fun consumePendingExternalCleanFlag(): Boolean {
         val should = pendingExternalCleanInService
@@ -838,6 +844,7 @@ object GuardStore {
         queue = emptyList()
         remainingOverflowCount = 0
         pendingExternalCleanInService = false
+        waitingSilentBind = false
         _cleanState.value = CleanRunState(
             running = false,
             currentIndex = 0,
@@ -887,11 +894,13 @@ object GuardStore {
         }
     }
 
-    fun resetIfServiceNotEnabled(context: Context) {
+    fun resetIfServiceNotEnabled(context: Context, waitForBind: Boolean = false) {
         if (!sessionActive) return
         if (CacheCleanAccessibilityService.isServiceRunning()) return
-        val stuckTooLong = System.currentTimeMillis() - sessionStartedAtMs > 90_000L
-        if (CacheCleanAccessibilityService.isEnabledInSettings(context) && !stuckTooLong) return
+        if (waitForBind) {
+            val stuckTooLong = System.currentTimeMillis() - sessionStartedAtMs > 90_000L
+            if (CacheCleanAccessibilityService.isEnabledInSettings(context) && !stuckTooLong) return
+        }
         finishCleanQueue("未能自动打开清理开关，已解除等待。请再点一次「一键清理」。")
     }
 }

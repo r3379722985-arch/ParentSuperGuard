@@ -517,7 +517,7 @@ fun ChildToolsScreen(
                     "清完自动关闭无障碍（银行防拦截模式）",
                     "开启=清完自动关，不惹银行弹窗；若实测家长手机银行不弹窗，关闭此项即可让家长每次真正【点一下直接清】，彻底不用再进系统设置！",
                     cfg.autoDisableCleanAccessibility
-                ) { GuardStore.saveConfig(context, cfg.copy(autoDisableCleanAccessibility = it)) }
+                ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(autoDisableCleanAccessibility = it)) }
 
                 HorizontalDivider(color = Color(0xFFE2E8F0))
 
@@ -525,7 +525,7 @@ fun ChildToolsScreen(
                     "清理缓存时顺便强停多余后台",
                     "绝不强停微信、QQ、支付宝、银行与闹钟（且核对目标页应用名）",
                     cfg.alsoForceStopOnClean
-                ) { GuardStore.saveConfig(context, cfg.copy(alsoForceStopOnClean = it)) }
+                ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(alsoForceStopOnClean = it)) }
 
                 HorizontalDivider(color = Color(0xFFE2E8F0))
 
@@ -533,7 +533,7 @@ fun ChildToolsScreen(
                     "拦截高风险/未知来源安装包弹窗（需开常驻）",
                     "仅挡高风险与流氓马甲安装，绝不拦截卸载或官方商店更新",
                     cfg.blockHighRiskInstall
-                ) { GuardStore.saveConfig(context, cfg.copy(blockHighRiskInstall = it)) }
+                ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(blockHighRiskInstall = it)) }
 
                 HorizontalDivider(color = Color(0xFFE2E8F0))
 
@@ -541,7 +541,7 @@ fun ChildToolsScreen(
                     "拦截快应用广告与流氓马甲乱跳（需开常驻）",
                     "自动退回快应用弹窗与疑似领红包/极速清理马甲",
                     cfg.blockQuickAppPopup && cfg.blockRogueAppJump
-                ) { GuardStore.saveConfig(context, cfg.copy(blockQuickAppPopup = it, blockRogueAppJump = it)) }
+                ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(blockQuickAppPopup = it, blockRogueAppJump = it)) }
 
                 HorizontalDivider(color = Color(0xFFE2E8F0))
 
@@ -550,7 +550,7 @@ fun ChildToolsScreen(
                     "适合视力不便的长辈，清完后轻声播报腾出空间，零震动零联网",
                     cfg.voiceAnnounceOnFinish
                 ) {
-                    GuardStore.saveConfig(context, cfg.copy(voiceAnnounceOnFinish = it))
+                    GuardStore.saveConfig(context, GuardStore.config.value.copy(voiceAnnounceOnFinish = it))
                     if (it) ElderVoiceHelper.speakNow(context, "语音播报已开启，以后清理完成会提醒您。")
                 }
 
@@ -564,12 +564,8 @@ fun ChildToolsScreen(
                     val shouldTest = pendingTestReminder
                     pendingTestReminder = false
                     if (granted) {
-                        val latestCfg = GuardStore.config.value
-                        if (!latestCfg.weeklyStorageReminder) {
-                            GuardStore.saveConfig(context, latestCfg.copy(weeklyStorageReminder = true))
-                            StorageReminderWorker.scheduleOrCancel(context, true)
-                        }
                         if (shouldTest) {
+                            // N2 修复：仅测试提醒，绝不顺手改动每周提醒开关或调度任务
                             val sent = StorageReminderWorker.postGentleReminderNotification(
                                 context = context,
                                 availBytes = snapshot.availStorageBytes,
@@ -578,6 +574,8 @@ fun ChildToolsScreen(
                             )
                             GuardStore.postBanner(if (sent) "已发送测试提醒到通知栏，下拉即可看到真实效果。" else "发送测试提醒失败，请检查系统通知开关。")
                         } else {
+                            GuardStore.saveConfig(context, GuardStore.config.value.copy(weeklyStorageReminder = true))
+                            StorageReminderWorker.scheduleOrCancel(context, true)
                             GuardStore.postBanner("已开启每周存储告急提醒（2 分钟后首次检查，之后每 7 天检查一次）。")
                         }
                     } else {
@@ -1054,7 +1052,7 @@ private fun DiagLogExpandedBody(
         "自动追加日志到 Download 文件夹",
         "文件名为 ParentSuperGuard-diag-日期.txt（含本机应用名，排查完请删除）",
         cfg.exportDiagToDownload
-    ) { GuardStore.saveConfig(context, cfg.copy(exportDiagToDownload = it)) }
+    ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(exportDiagToDownload = it)) }
 
     HorizontalDivider(color = Color(0xFFE2E8F0))
 
@@ -1062,7 +1060,7 @@ private fun DiagLogExpandedBody(
         "超时抓拍设置页按钮摘要（免 ADB 适配新机型）",
         "仅在系统设置页超时未命中时记录按钮文案，绝不读取任何个人软件",
         cfg.captureTimeoutUiSnapshot
-    ) { GuardStore.saveConfig(context, cfg.copy(captureTimeoutUiSnapshot = it)) }
+    ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(captureTimeoutUiSnapshot = it)) }
 
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1122,9 +1120,9 @@ private fun VersionInfoCard(rom: RomFamily) {
         try {
             val pi = context.packageManager.getPackageInfo(context.packageName, 0)
             val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
-            Pair(pi.versionName ?: "7.5", code)
+            Pair(pi.versionName ?: "7.5.1", code)
         } catch (_: Exception) {
-            Pair("7.5", 0L)
+            Pair("7.5.1", 0L)
         }
     }
     val summaryText = "安心超级卫士 v$verName (code=$verCode) · ${rom.displayName} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
@@ -1240,6 +1238,7 @@ private fun SilentCleanAndWidgetCard(
 
 @Composable
 private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var scanningApks by remember { mutableStateOf(false) }
@@ -1302,7 +1301,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                         showConfirmDelete = false
                         val toDelete = selectedPaths
                         scope.launch {
-                            val (cnt, freed) = ApkResidueScanner.deleteSelectedApks(toDelete)
+                            val (cnt, freed) = ApkResidueScanner.deleteSelectedApks(context, toDelete)
                             GuardStore.postBanner("已清理 $cnt 个残留安装包，释放空间 ${SystemScanner.formatBytes(freed)}。")
                             scanNow()
                             onRefresh()
@@ -1374,7 +1373,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                                 }
                             }
                         ) {
-                            Text(if (allVisibleSelected) "取消可见" else "全选可见", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text(if (allVisibleSelected) "取消可见" else "全选可见的 ${visibleApks.size} 个", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 

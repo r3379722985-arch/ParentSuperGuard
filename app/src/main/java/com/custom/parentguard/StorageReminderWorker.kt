@@ -43,7 +43,8 @@ class StorageReminderWorker(
 
     companion object {
         private const val WORK_NAME = "psg_weekly_storage_reminder"
-        private const val CHANNEL_ID = "psg_storage_reminder_ch"
+        private const val LEGACY_CHANNEL_ID = "psg_storage_reminder_ch"
+        private const val CHANNEL_ID = "psg_storage_reminder_silent_ch"
         private const val NOTIF_ID = 7401
 
         fun hasNotificationPermission(context: Context): Boolean {
@@ -86,13 +87,15 @@ class StorageReminderWorker(
             return try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID) } catch (_: Exception) {}
                     val ch = NotificationChannel(
                         CHANNEL_ID,
                         "存储空间清理提醒",
                         NotificationManager.IMPORTANCE_DEFAULT
                     ).apply {
-                        description = "仅在手机存储空间快满或缓存较多时温和提醒，绝不发广告"
+                        description = "仅在手机存储空间快满或缓存较多时静音温和提醒，绝不发广告"
                         enableVibration(false)
+                        setSound(null, null)
                     }
                     nm.createNotificationChannel(ch)
                 }
@@ -122,6 +125,7 @@ class StorageReminderWorker(
                     .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                     .setAutoCancel(true)
                     .setContentIntent(pi)
+                    .setSilent(true)
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .build()
 
