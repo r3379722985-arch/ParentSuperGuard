@@ -1,0 +1,12 @@
+# Build outputs
+build/
+app/build/
+.gradle/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Keep local private release keystores out of git, while keeping the optional family fallback keystore
+*.jks
+!app/signing/family-fixed.keystore
