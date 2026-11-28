@@ -4,10 +4,10 @@ plugins {
 }
 
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
-val computedVersionCode = 31 + ciRunNumber
+val computedVersionCode = 52 + ciRunNumber
 val computedVersionName = System.getenv("RELEASE_VERSION_NAME")
     ?.takeIf { it.isNotBlank() }
-    ?: "7.2"
+    ?: "7.5.1"
 
 val envStoreFilePath = System.getenv("SIGNING_STORE_FILE")?.takeIf { it.isNotBlank() }
 val envStoreFile = envStoreFilePath?.let { file(it) }?.takeIf { it.exists() }
@@ -92,6 +92,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
 
     testImplementation("junit:junit:4.13.2")
 }

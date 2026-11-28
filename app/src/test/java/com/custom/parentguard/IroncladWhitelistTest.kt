@@ -283,4 +283,96 @@ class IroncladWhitelistTest {
         val onlyTrafficChanged = CleanDecisionRules.extractSizeTokens("应用信息 拼多多 存储占用 607MB 流量消耗 999.9MB 缓存 120.5 MB")
         assertEquals(before, onlyTrafficChanged)
     }
+
+    @Test
+    fun candidateRootFilterIgnoresSystemUiAndSelf() {
+        assertTrue(CleanDecisionRules.shouldIgnoreCandidateRoot("com.android.systemui", selfPkg))
+        assertTrue(CleanDecisionRules.shouldIgnoreCandidateRoot(selfPkg, selfPkg))
+        assertFalse(CleanDecisionRules.shouldIgnoreCandidateRoot("com.miui.securitycenter", selfPkg))
+        assertFalse(CleanDecisionRules.shouldIgnoreCandidateRoot("com.android.settings", selfPkg))
+        assertFalse(CleanDecisionRules.shouldIgnoreCandidateRoot(null, selfPkg))
+    }
+
+    @Test
+    fun secureAccessibilityStringBuilderPreservesOtherServices() {
+        val selfComp = "com.custom.parentguard/com.custom.parentguard.CacheCleanAccessibilityService"
+        val rogueComp = "com.custom.parentguard/com.custom.parentguard.RogueGuardAccessibilityService"
+        val talkback = "com.google.android.marvin.talkback/.TalkBackService"
+
+        val enabled1 = SecureAccessibilityHelper.buildUpdatedEnabledServices("$talkback:$rogueComp", selfComp, true)
+        assertTrue(talkback in enabled1 && rogueComp in enabled1 && selfComp in enabled1)
+        val enabled2 = SecureAccessibilityHelper.buildUpdatedEnabledServices(enabled1, selfComp, true)
+        assertEquals(enabled1, enabled2)
+
+        val disabled = SecureAccessibilityHelper.buildUpdatedEnabledServices(enabled1, selfComp, false)
+        assertTrue(talkback in disabled && rogueComp in disabled)
+        assertFalse(selfComp in disabled)
+
+        val shortComp = "com.custom.parentguard/.CacheCleanAccessibilityService"
+        val disabledShort = SecureAccessibilityHelper.buildUpdatedEnabledServices("$talkback:$shortComp", selfComp, false)
+        assertEquals(talkback, disabledShort)
+    }
+
+    @Test
+    fun apkResidueFilterOnlyMatchesApkFiles() {
+        assertTrue(ApkResidueScanner.isSafeRemovableApkFileName("WeChat_8.0.50.apk"))
+        assertTrue(ApkResidueScanner.isSafeRemovableApkFileName("installer.APK"))
+        assertFalse(ApkResidueScanner.isSafeRemovableApkFileName(".apk"))
+        assertFalse(ApkResidueScanner.isSafeRemovableApkFileName("family_photo.jpg"))
+        assertFalse(ApkResidueScanner.isSafeRemovableApkFileName("video.mp4"))
+        assertFalse(ApkResidueScanner.isSafeRemovableApkFileName("notes.apk.bak"))
+    }
+
+    @Test
+    fun storageReminderThresholdTriggersAppropriately() {
+        assertFalse(StorageReminderRules.shouldNotifyLowStorage(100_000_000_000L, 20_000_000_000L, 200_000_000L))
+        assertTrue(StorageReminderRules.shouldNotifyLowStorage(100_000_000_000L, 10_000_000_000L, 100_000_000L))
+        assertTrue(StorageReminderRules.shouldNotifyLowStorage(100_000_000_000L, 40_000_000_000L, 1_200_000_000L))
+    }
+
+    @Test
+    fun whitelistBackupJsonRoundTripAndMalformedRejection() {
+        val cfg = GuardConfig(
+            autoDisableCleanAccessibility = false,
+            alsoForceStopOnClean = true,
+            voiceAnnounceOnFinish = true,
+            weeklyStorageReminder = true
+        )
+        val encoded = WhitelistTransferCodec.encode(
+            customProtected = setOf("com.local.hospital", "com.my.bank.app"),
+            cfg = cfg,
+            emergencyName = "儿子",
+            emergencyPhone = "13800138000"
+        )
+        val decoded = WhitelistTransferCodec.decode(encoded)
+        assertTrue(decoded != null)
+        assertEquals(setOf("com.local.hospital", "com.my.bank.app"), decoded!!.customProtected)
+        assertEquals(false, decoded.autoDisableCleanAccessibility)
+        assertEquals(true, decoded.alsoForceStopOnClean)
+        assertEquals(true, decoded.voiceAnnounceOnFinish)
+        assertEquals(true, decoded.weeklyStorageReminder)
+        assertEquals("儿子", decoded.emergencyName)
+        assertEquals("13800138000", decoded.emergencyPhone)
+
+        assertEquals(null, WhitelistTransferCodec.decode("not json"))
+        assertEquals(null, WhitelistTransferCodec.decode("{\"format\":\"OTHER\"}"))
+    }
+
+    @Test
+    fun phoneSanitizerKeepsSafeDialCharsOnly() {
+        assertEquals("13800138000", CleanDecisionRules.sanitizePhoneNumber(" 138-0013-8000 "))
+        assertEquals("+8613800138000", CleanDecisionRules.sanitizePhoneNumber("+86 138-0013-8000abc"))
+    }
+
+    @Test
+    fun zombieComponentDetectionMatchesBothFullAndShortForms() {
+        val full = "com.custom.parentguard/com.custom.parentguard.CacheCleanAccessibilityService"
+        val short = "com.custom.parentguard/.CacheCleanAccessibilityService"
+        val other = "com.google.android.marvin.talkback/.TalkBackService"
+
+        assertTrue(SecureAccessibilityHelper.containsComponent("$other:$full", full))
+        assertTrue(SecureAccessibilityHelper.containsComponent("$other:$short", full))
+        assertFalse(SecureAccessibilityHelper.containsComponent(other, full))
+        assertFalse(SecureAccessibilityHelper.containsComponent(null, full))
+    }
 }

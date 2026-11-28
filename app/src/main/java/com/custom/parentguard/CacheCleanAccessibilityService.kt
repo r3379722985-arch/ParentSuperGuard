@@ -135,11 +135,15 @@ class CacheCleanAccessibilityService : AccessibilityService() {
         GuardStore.setCleanServiceConnected(true)
         GuardStore.ensureLoaded(this)
         CleanDiagLogger.log(this, "service_connected rom=${rom.name} sessionActive=${GuardStore.sessionActive}")
+        GuardStore.markWaitingSilentBind(false)
         if (GuardStore.sessionActive) {
-            Thread {
-                val freed = SystemScanner.cleanExternalSafeFilesSync()
-                if (freed > 0L) GuardStore.addExternalFreedBytes(freed)
-            }.start()
+            if (GuardStore.consumePendingExternalCleanFlag()) {
+                Thread {
+                    val freed = SystemScanner.cleanExternalSafeFilesSync()
+                    if (freed > 0L) GuardStore.addExternalFreedBytes(freed)
+                    CleanDiagLogger.log(this, "external_clean freed=${SystemScanner.formatBytes(freed)}")
+                }.start()
+            }
             openNextCacheTarget()
         }
     }
@@ -179,6 +183,11 @@ class CacheCleanAccessibilityService : AccessibilityService() {
         openNextCacheTarget()
     }
 
+    fun beginCacheQueueIfIdle() {
+        if (!GuardStore.sessionActive || cleanStep != CleanStep.IDLE) return
+        beginCacheQueue()
+    }
+
     fun stopImmediately() {
         clearTimers()
         hideProgressOverlay()
@@ -200,6 +209,15 @@ class CacheCleanAccessibilityService : AccessibilityService() {
         }
         stopImmediately()
         GuardStore.cancelCleanQueue(this, includeCurrentCleaned = didCleanCurrent)
+        CleanQuickWidgetProvider.updateAllWidgets(this)
+        if (GuardStore.config.value.autoDisableCleanAccessibility) {
+            handler.postDelayed({
+                if (!GuardStore.sessionActive) {
+                    try { disableSelf() } catch (_: Exception) {}
+                    SecureAccessibilityHelper.disableCacheCleanServiceSilently(this)
+                }
+            }, 650L)
+        }
     }
 
     private fun dp(value: Int): Int {
@@ -452,6 +470,9 @@ class CacheCleanAccessibilityService : AccessibilityService() {
                     schedulePoll(220L)
                     return@Runnable
                 }
+                if (GuardStore.config.value.captureTimeoutUiSnapshot) {
+                    logSettingsUiSnapshotForIssue()
+                }
                 CleanDiagLogger.log(this, "TIMEOUT step=$cleanStep outcome=$currentOutcome")
                 advanceApp(currentOutcome)
             }
@@ -564,14 +585,17 @@ class CacheCleanAccessibilityService : AccessibilityService() {
             if (!allWins.isNullOrEmpty()) {
                 for (w in allWins.sortedByDescending { it.layer }) {
                     val r = w.root ?: continue
-                    if (r.packageName?.toString() == packageName) continue
+                    if (CleanDecisionRules.shouldIgnoreCandidateRoot(r.packageName?.toString(), packageName)) continue
                     if (roots.none { it == r }) {
                         roots.add(r)
                     }
                 }
             }
             val active = rootInActiveWindow
-            if (active != null && active.packageName?.toString() != packageName && roots.none { it == active }) {
+            if (active != null &&
+                !CleanDecisionRules.shouldIgnoreCandidateRoot(active.packageName?.toString(), packageName) &&
+                roots.none { it == active }
+            ) {
                 roots.add(active)
             }
         } catch (_: Exception) {
@@ -968,6 +992,7 @@ class CacheCleanAccessibilityService : AccessibilityService() {
         if (GuardStore.config.value.autoDisableCleanAccessibility) {
             handler.postDelayed({
                 try { disableSelf() } catch (_: Exception) {}
+                SecureAccessibilityHelper.disableCacheCleanServiceSilently(this)
             }, 650L)
         }
     }
@@ -1023,6 +1048,32 @@ class CacheCleanAccessibilityService : AccessibilityService() {
     }
 
     private fun hasAny(text: String, list: List<String>): Boolean = list.any { text.contains(it) }
+
+    private fun logSettingsUiSnapshotForIssue() {
+        try {
+            val roots = getCandidateRoots()
+            val items = mutableListOf<String>()
+            for (r in roots) {
+                val pkg = r.packageName?.toString() ?: continue
+                if (pkg !in ALLOWED_CLEAN_WINDOW_PKGS) continue
+                fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+                    if (n == null || depth > 14 || items.size >= 18) return
+                    val t = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim()
+                    if (t.isNotEmpty() && t.length <= 24 && (n.isClickable || n.parent?.isClickable == true)) {
+                        val vid = n.viewIdResourceName?.substringAfterLast('/') ?: ""
+                        val tag = if (vid.isNotEmpty()) "$t[$vid]" else t
+                        if (tag !in items) items.add(tag)
+                    }
+                    for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+                }
+                walk(r, 0)
+            }
+            if (items.isNotEmpty()) {
+                CleanDiagLogger.log(this, "ui_snap step=$cleanStep rom=${rom.name} btns=${items.joinToString(" | ")}")
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     private fun windowText(root: AccessibilityNodeInfo?): String {
         val sb = StringBuilder()

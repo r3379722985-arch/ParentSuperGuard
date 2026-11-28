@@ -1,18 +1,42 @@
 # 更新日志（Changelog）
 
-## v7.2（致命修复：无障碍服务配置从未被系统加载 —— 清理功能此前完全失效）
-* **[P0] 修复 `<meta-data android:name>` 写错导致 AccessibilityServiceInfo 为空**：
-  此前两个服务都写成 `android.accessibilityservice.accessibilityservice`（错误 Key），
-  系统读不到 `res/xml/*_accessibility_config.xml`，于是绑定到的服务是**空配置**：
-  `eventTypes=0`、`capabilities=0`（既收不到无障碍事件，也读不到窗口内容、无法注入手势）。
-  后果：清理队列能跑、悬浮条能显示进度、日志也在记，但**任何一个软件都匹配不到按钮**，
-  全部走 5.2 秒超时 → `cleaned=0 failed=N`，也就是“看着在清、其实一个都没清”。
-  真机证据（v7.1 实测）：
-    dumpsys accessibility → `Service[label=安心卫士 · 自动清缓存（清完即关）, feedbackType[], capabilities=0, eventTypes=, notificationTimeout=0]`
-    diag 日志 → `TIMEOUT step=APP_INFO outcome=FAILED` × 7 → `done cleaned=0 failed=7`
-  已改为正确 Key `android:name="android.accessibilityservice"`（两个服务都改）。
-* 该 Bug 自 v5.4 首个版本即存在，是历次“清不干净 / 反复重开 / 0B 置灰”问题的真正根因；
-  之前各版本对状态机的修补都是在错误前提上打补丁。
+## v7.5.1（第 2 轮真机审查 N1～N9 精修版）
+在真机已跑通「无感模式 5 秒清 3 个 + 精准还原无障碍 + 保护名单生效」的基础上，修复第 2 轮审查清单全部 9 条细节：
+
+* **[N1]** 统一版本号至 `v7.5.1`（`app/build.gradle.kts`、CI 工作流、`README.md`、版本卡片兜底与 ADB 脚本同步），合并 `CHANGELOG.md` 中重复的 `v7.5` 条目。
+* **[N2]** 修复点击「立即试一下提醒」授权通知权限时会顺手开启每周提醒开关的问题，测试提醒不再改动任何用户配置。
+* **[N3]** 重构 `ElderVoiceHelper`：移除共享字段 `pendingMessage`，将播报文本作为参数传递并在主线程核对 `activeTts === self`，同时兼顾同步构造回调防空与并发防串音。
+* **[N4]** `GuardStore.resetIfServiceNotEnabled(context, waitForBind)` 新增 `waitForBind` 参数与 `waitingSilentBind` 状态，仅无感等待绑定路径保留队列，普通路径与手动路径秒复位绝不卡 90 秒。
+* **[N5]** `ApkResidueScanner.deleteSelectedApks` 删除成功后调用 `MediaScannerConnection.scanFile` 通知媒体库，杜绝文件管理器残留已删条目。
+* **[N6]** 每周存储提醒通知渠道增加 `.setSound(null, null)` 并设置 `.setSilent(true)`，彻底做到无提示音、无震动。
+* **[N7/N8/N9]** `startCleanQueue` 在 `batch` 为空时不脏置位 `pendingExternalCleanInService`；APK 按钮文案明确为「全选可见的 15 个」；`onServiceConnected` 外置清理线程固定记录 `external_clean freed=...` 诊断日志（0 B 也记录）。
+
+## v7.5（v7.4 深度自检 + F1～F13 审查全项修复版）
+* 修复桌面小组件冷启动误报“手机现在很干净”、ADB 僵尸休眠服务唤醒、中途停止自动关闭无障碍、专用纯白通知小图标与 ADB 授权状态灯实时刷新。
+* 残留 `.apk` 清理改为默认全不选并按修改时间倒序排列，确认框列出文件名与日期范围；补全 `Download/Weixin` 与 `tencent/MicroMsg/Download` 并移除 `Documents`。
+* 无感绑定等待放宽至 6 秒；裁剪 `WorkManager` 合并的 `FOREGROUND_SERVICE` 权限并补充隐私说明；大字释放卡片追加诚实明细；恢复关闭管理锁错误提示。
+
+## v7.4（终极家庭全能开源版：无感开关 + 桌面小组件 + 7 大长辈刚需升级）
+在不改动 v7.2/v7.3 已真机验证通过的核心清理状态机前提下，一次性合入社区口碑最佳的 7 项免 Root 实用增强，且严守物理级零联网、长辈主页极简与零震动原则：
+
+* **⚡ ADB 一次性授权 · 无感自动开关无障碍**：支持 `WRITE_SECURE_SETTINGS`（重启永久有效、附带 `tools/一键开启无感清理权限_Windows.bat` 与 `grant_silent_clean_adb.sh`），点击清理时自动静默开启无障碍 → 自动清理 → 清完自动关闭，**彻底消灭系统 10 秒警告且不惹银行风控**；未用电脑授权时自动平滑回退手动流程。
+* **📱 桌面超大「一键安全清理」小组件**：支持在「子女设置」一键加到家长手机主屏，点一下桌面大绿卡片直达清理。
+* **🚨 防诈骗急救 & 一键联系孩子（长辈主页）**：子女填写一次号码后，长辈主页一键调起系统拨号盘打给孩子或 `96110` 反诈专线（零 `CALL_PHONE`/`READ_CONTACTS` 权限），附大字「防骗 3 条保命铁律」。
+* **📦 残留 `.apk` 安装包专项清理（子女设置）**：严格只扫下载/浏览器/微信下载目录里的 `.apk` 后缀安装包，勾选二次确认删除，绝不碰照片和聊天。
+* **⏰ 每周存储告急本地提醒（Jetpack WorkManager）**：零常驻后台、零联网、零震动，仅当剩余空间 `< 15%` 或可清缓存 `≥ 1 GB` 时温和发一条本地通知。
+* **🔊 清理完成离线中文语音播报（可选）**：调用系统离线 TTS 播报释放空间，播完自动释放资源，照顾视力不便的长辈。
+* **🔄 个人白名单 JSON 导入导出 + 免 ADB 超时控件快照**：支持小米/vivo 双机一键同步个人保护名单与设置；诊断卡新增超时按钮抓拍开关，方便开源社区免电脑反馈新 ROM 适配。
+
+## v7.3（systemui 窗口过滤 + 长辈大字释放提示 + 体验收口版）
+在不改动 v7.2 已真机验证通过的清理状态机前提下，补齐收口细节与长辈直观反馈：
+
+* **[窗口过滤修复]** `CacheCleanAccessibilityService.getCandidateRoots()` 过滤 `com.android.systemui` 窗口（与本应用包名一并排除），避免状态栏/通知栏恰好含目标应用名时误通过 `verified_app_info`。
+* **[长辈大字释放空间卡片]** 清理完成后，长辈主页醒目展示 **「本次腾出 XX MB」** 超大字号成果卡片（同步展示清理软件数与保护提示，点「知道了」关闭），长辈一眼看清效果。
+* **[诊断摘要与版本信息]** 诊断日志卡顶部新增「最近一轮耗时与结果」摘要行；「子女设置」底部新增版本信息卡片与一键「复制版本信息」，方便跨设备核对版本。
+* **[轻量化细节收口]** `CleanDiagLogger.ensureLoaded` 合并磁盘与内存日志时增加按行去重；`prepareFreshSnapshot` 增加防极快双击重入守卫；精简关闭锁死代码分支；`versionCode` 提升至 `41 + GITHUB_RUN_NUMBER` 确保无缝覆盖已装的 v7.2（`versionCode 40`）。
+
+## v7.2（真机根因修复版）
+* **修复无障碍服务配置键名拼写错误**：将 `AndroidManifest.xml` 中两个无障碍服务的 `<meta-data android:name="android.accessibilityservice.accessibilityservice">` 修正为系统标准键名 `android.accessibilityservice`，完整恢复 `capabilities=33`（窗口内容读取 + 手势注入），真机实测连续清理与强停全链路通过。
 
 ## v7.1（零主线程 I/O + 体积精准核验 + 全项体验精修版）
 针对 v7.0 真机审查日志中的所有 P1 / P2 / P3 问题逐条修复完毕：

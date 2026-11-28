@@ -64,7 +64,10 @@ data class GuardConfig(
     val blockRogueAppJump: Boolean = true,
     val alsoForceStopOnClean: Boolean = false,
     val autoDisableCleanAccessibility: Boolean = true,
-    val exportDiagToDownload: Boolean = false
+    val exportDiagToDownload: Boolean = false,
+    val weeklyStorageReminder: Boolean = false,
+    val voiceAnnounceOnFinish: Boolean = false,
+    val captureTimeoutUiSnapshot: Boolean = false
 )
 
 data class CleanRunState(
@@ -75,6 +78,17 @@ data class CleanRunState(
     val cleanedApps: Int = 0,
     val zeroApps: Int = 0,
     val failedApps: Int = 0
+)
+
+/** 最近一轮清理结果摘要（用于长辈主页大字“本次腾出 XX MB”卡片与诊断卡耗时一行展示） */
+data class LastCleanSummary(
+    val cleanedApps: Int,
+    val zeroApps: Int,
+    val failedApps: Int,
+    val skippedApps: Int,
+    val freedBytes: Long,
+    val elapsedSec: Long,
+    val cancelled: Boolean = false
 )
 
 data class GuardSnapshot(
@@ -127,6 +141,11 @@ object GuardStore {
     private const val K_NOTIF_HANDLED = "notif_handled_pkgs_v1"
     private const val K_MIGRATED_LEGACY = "migrated_legacy_prefs_v1"
     private const val K_RECENTLY_CLEANED = "recently_cleaned_pkgs_v1"
+    private const val K_WEEKLY_REMIND = "weekly_storage_reminder_v1"
+    private const val K_VOICE_ANNOUNCE = "voice_announce_finish_v1"
+    private const val K_TIMEOUT_UI_SNAP = "capture_timeout_ui_snap_v1"
+    private const val K_EMERGENCY_NAME = "emergency_contact_name_v1"
+    private const val K_EMERGENCY_PHONE = "emergency_contact_phone_v1"
 
     const val MAX_APPS_PER_BATCH = 20
     const val RECENTLY_CLEANED_TTL_MS = 10L * 60_000L
@@ -170,6 +189,12 @@ object GuardStore {
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
 
+    private val _lastCleanSummary = MutableStateFlow<LastCleanSummary?>(null)
+    val lastCleanSummary: StateFlow<LastCleanSummary?> = _lastCleanSummary.asStateFlow()
+
+    private val _lastRunDiagLine = MutableStateFlow<String?>(null)
+    val lastRunDiagLine: StateFlow<String?> = _lastRunDiagLine.asStateFlow()
+
     private val _cleanServiceConnected = MutableStateFlow(false)
     val cleanServiceConnected: StateFlow<Boolean> = _cleanServiceConnected.asStateFlow()
 
@@ -185,6 +210,12 @@ object GuardStore {
     private val _restrictedConfirmed = MutableStateFlow(false)
     val restrictedConfirmed: StateFlow<Boolean> = _restrictedConfirmed.asStateFlow()
 
+    private val _emergencyName = MutableStateFlow("孩子")
+    val emergencyName: StateFlow<String> = _emergencyName.asStateFlow()
+
+    private val _emergencyPhone = MutableStateFlow("")
+    val emergencyPhone: StateFlow<String> = _emergencyPhone.asStateFlow()
+
     @Volatile private var hasLoadedOnce: Boolean = false
     @Volatile var queue: List<AppCacheCandidate> = emptyList(); private set
     @Volatile var queueIndex: Int = 0; private set
@@ -196,6 +227,8 @@ object GuardStore {
     @Volatile var sessionActive: Boolean = false; private set
     @Volatile var availBytesBeforeClean: Long = 0L; private set
     @Volatile var extFreedBeforeQueue: Long = 0L; private set
+    @Volatile var pendingExternalCleanInService: Boolean = false; private set
+    @Volatile var waitingSilentBind: Boolean = false; private set
     @Volatile var sessionStartedAtMs: Long = 0L; private set
 
     private val recentLock = Any()
@@ -211,6 +244,75 @@ object GuardStore {
 
     fun postBanner(msg: String?) {
         _bannerMessage.value = msg
+    }
+
+    fun dismissCleanResultNotice() {
+        _bannerMessage.value = null
+        _lastCleanSummary.value = null
+    }
+
+
+    fun saveEmergencyContact(context: Context, name: String, rawPhone: String) {
+        val safeName = name.trim().ifEmpty { "孩子" }.take(12)
+        val safePhone = CleanDecisionRules.sanitizePhoneNumber(rawPhone)
+        _emergencyName.value = safeName
+        _emergencyPhone.value = safePhone
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(K_EMERGENCY_NAME, safeName)
+                .putString(K_EMERGENCY_PHONE, safePhone)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun exportBackupJson(): String {
+        return WhitelistTransferCodec.encode(
+            customProtected = _customProtected.value,
+            cfg = _config.value,
+            emergencyName = _emergencyName.value,
+            emergencyPhone = _emergencyPhone.value
+        )
+    }
+
+    fun importBackupJson(context: Context, rawJson: String): Pair<Boolean, String> {
+        val payload = WhitelistTransferCodec.decode(rawJson)
+            ?: return Pair(false, "格式无法识别，请确认粘贴的是本软件导出的完整 JSON 备份内容。")
+        val mergedProtected = (_customProtected.value + payload.customProtected).toSet()
+        val curCfg = _config.value
+        val nextCfg = curCfg.copy(
+            autoDisableCleanAccessibility = payload.autoDisableCleanAccessibility ?: curCfg.autoDisableCleanAccessibility,
+            alsoForceStopOnClean = payload.alsoForceStopOnClean ?: curCfg.alsoForceStopOnClean,
+            voiceAnnounceOnFinish = payload.voiceAnnounceOnFinish ?: curCfg.voiceAnnounceOnFinish,
+            weeklyStorageReminder = payload.weeklyStorageReminder ?: curCfg.weeklyStorageReminder
+        )
+        try {
+            val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            sp.edit().putStringSet(K_CUSTOM_PROTECTED, HashSet(mergedProtected)).apply()
+            _customProtected.value = mergedProtected
+        } catch (_: Exception) {
+        }
+        saveConfig(context, nextCfg)
+        StorageReminderWorker.scheduleOrCancel(context, nextCfg.weeklyStorageReminder)
+        if (!payload.emergencyPhone.isNullOrBlank()) {
+            saveEmergencyContact(context, payload.emergencyName ?: "孩子", payload.emergencyPhone)
+        }
+        return Pair(true, "导入成功！已合并 ${payload.customProtected.size} 项个人保护名单与核心设置。")
+    }
+
+    fun recordExternalOnlySummary(freedBytes: Long) {
+        if (freedBytes > 0L) {
+            _lastCleanSummary.value = LastCleanSummary(
+                cleanedApps = 0,
+                zeroApps = 0,
+                failedApps = 0,
+                skippedApps = 0,
+                freedBytes = freedBytes,
+                elapsedSec = 1L,
+                cancelled = false
+            )
+            _lastRunDiagLine.value = "最近一轮：仅外置缩略图/日志清理 · 释放 ${SystemScanner.formatBytes(freedBytes)}"
+        }
     }
 
     fun getActiveRecentlyCleaned(nowMs: Long = System.currentTimeMillis()): Map<String, Long> {
@@ -464,8 +566,13 @@ object GuardStore {
                 blockRogueAppJump = sp.getBoolean(K_JUMP, true),
                 alsoForceStopOnClean = sp.getBoolean(K_STOP, false),
                 autoDisableCleanAccessibility = sp.getBoolean(K_AUTO_OFF, true),
-                exportDiagToDownload = sp.getBoolean(K_DIAG_DOWNLOAD, false)
+                exportDiagToDownload = sp.getBoolean(K_DIAG_DOWNLOAD, false),
+                weeklyStorageReminder = sp.getBoolean(K_WEEKLY_REMIND, false),
+                voiceAnnounceOnFinish = sp.getBoolean(K_VOICE_ANNOUNCE, false),
+                captureTimeoutUiSnapshot = sp.getBoolean(K_TIMEOUT_UI_SNAP, false)
             )
+            _emergencyName.value = (sp.getString(K_EMERGENCY_NAME, "孩子") ?: "孩子").ifBlank { "孩子" }
+            _emergencyPhone.value = sp.getString(K_EMERGENCY_PHONE, "") ?: ""
             _blockedCount.value = sp.getInt(K_BLOCKED, 0)
             val savedLogs = sp.getString(K_LOGS, "") ?: ""
             _blockLogs.value = savedLogs.split("\n").filter { it.isNotBlank() }.take(15)
@@ -514,6 +621,9 @@ object GuardStore {
                 .putBoolean(K_STOP, cfg.alsoForceStopOnClean)
                 .putBoolean(K_AUTO_OFF, cfg.autoDisableCleanAccessibility)
                 .putBoolean(K_DIAG_DOWNLOAD, cfg.exportDiagToDownload)
+                .putBoolean(K_WEEKLY_REMIND, cfg.weeklyStorageReminder)
+                .putBoolean(K_VOICE_ANNOUNCE, cfg.voiceAnnounceOnFinish)
+                .putBoolean(K_TIMEOUT_UI_SNAP, cfg.captureTimeoutUiSnapshot)
                 .apply()
             _config.value = cfg
         } catch (_: Exception) {
@@ -569,7 +679,12 @@ object GuardStore {
         }
     }
 
-    fun startCleanQueue(allApps: List<AppCacheCandidate>, availBeforeBytes: Long, extFreedBytes: Long): Int {
+    fun startCleanQueue(
+        allApps: List<AppCacheCandidate>,
+        availBeforeBytes: Long,
+        extFreedBytes: Long,
+        deferExternalCleanToService: Boolean = false
+    ): Int {
         val now = System.currentTimeMillis()
         val uncleaned = CleanDecisionRules.filterRecentlyCleaned(
             items = allApps,
@@ -590,6 +705,8 @@ object GuardStore {
         extFreedBeforeQueue = extFreedBytes
         sessionStartedAtMs = now
         sessionActive = batch.isNotEmpty()
+        pendingExternalCleanInService = sessionActive && deferExternalCleanToService
+        waitingSilentBind = false
         _bannerMessage.value = null
         _cleanState.value = CleanRunState(
             running = sessionActive,
@@ -604,6 +721,16 @@ object GuardStore {
     }
 
     fun currentApp(): AppCacheCandidate? = queue.getOrNull(queueIndex)
+
+    fun markWaitingSilentBind(waiting: Boolean) {
+        waitingSilentBind = waiting
+    }
+
+    fun consumePendingExternalCleanFlag(): Boolean {
+        val should = pendingExternalCleanInService
+        pendingExternalCleanInService = false
+        return should
+    }
 
     fun addExternalFreedBytes(bytes: Long) {
         if (bytes > 0L) {
@@ -646,12 +773,31 @@ object GuardStore {
                 context,
                 "done cleaned=$cleanedInSession zero=$zeroInSession failed=$failedInSession skipped=$skippedInSession freed=${SystemScanner.formatBytes(delta)} elapsed=${elapsedSec}s"
             )
+            _lastRunDiagLine.value = "最近一轮：耗时 ${elapsedSec}s · 成功 $cleanedInSession / 已空 $zeroInSession / 未命中 $failedInSession / 释放 ${SystemScanner.formatBytes(delta)}"
             if (cleanedInSession > 0 || delta >= 1024L * 1024L) {
                 recordCleanHistory(context, cleanedInSession, delta)
+                _lastCleanSummary.value = LastCleanSummary(
+                    cleanedApps = cleanedInSession,
+                    zeroApps = zeroInSession,
+                    failedApps = failedInSession,
+                    skippedApps = skippedInSession,
+                    freedBytes = delta,
+                    elapsedSec = elapsedSec,
+                    cancelled = false
+                )
             }
 
             val msg = buildHonestFinishBanner(delta)
             finishCleanQueue(msg)
+            if (cleanedInSession > 0 || delta >= 1024L * 1024L) {
+                val spoken = if (delta >= 1024L * 1024L) {
+                    "清理完成啦，本次腾出 ${SystemScanner.formatBytes(delta)} 空间，照片和微信都很安全。"
+                } else {
+                    "清理完成啦，一共安全清理了 $cleanedInSession 个软件缓存。"
+                }
+                ElderVoiceHelper.speakIfEnabled(context, spoken)
+            }
+            CleanQuickWidgetProvider.updateAllWidgets(context)
             return null
         }
 
@@ -697,6 +843,8 @@ object GuardStore {
         sessionActive = false
         queue = emptyList()
         remainingOverflowCount = 0
+        pendingExternalCleanInService = false
+        waitingSilentBind = false
         _cleanState.value = CleanRunState(
             running = false,
             currentIndex = 0,
@@ -723,6 +871,7 @@ object GuardStore {
                 context,
                 "cancelled cleaned=$cleanedInSession zero=$zeroInSession failed=$failedInSession elapsed=${elapsedSec}s"
             )
+            _lastRunDiagLine.value = "最近一轮（中途停止）：耗时 ${elapsedSec}s · 已清 $cleanedInSession / 已空 $zeroInSession / 未命中 $failedInSession"
             if (context != null && cleanedInSession > 0) {
                 val nowAvail = SystemScanner.getCurrentAvailBytes()
                 val delta = if (availBytesBeforeClean > 0L && nowAvail > availBytesBeforeClean) {
@@ -731,14 +880,27 @@ object GuardStore {
                     extFreedBeforeQueue
                 }
                 recordCleanHistory(context, cleanedInSession, delta)
+                _lastCleanSummary.value = LastCleanSummary(
+                    cleanedApps = cleanedInSession,
+                    zeroApps = zeroInSession,
+                    failedApps = failedInSession,
+                    skippedApps = skippedInSession,
+                    freedBytes = delta,
+                    elapsedSec = elapsedSec,
+                    cancelled = true
+                )
             }
             finishCleanQueue("已停止清理（本次已安全清理 $cleanedInSession 个软件；下次点清理会自动跳过刚清完的，接着清理剩下的）。")
         }
     }
 
-    fun resetIfServiceNotEnabled() {
-        if (sessionActive) {
-            finishCleanQueue("您尚未开启清缓存开关（或系统刚休眠了该服务），已自动解除等待，随时可重新点击。")
+    fun resetIfServiceNotEnabled(context: Context, waitForBind: Boolean = false) {
+        if (!sessionActive) return
+        if (CacheCleanAccessibilityService.isServiceRunning()) return
+        if (waitForBind) {
+            val stuckTooLong = System.currentTimeMillis() - sessionStartedAtMs > 90_000L
+            if (CacheCleanAccessibilityService.isEnabledInSettings(context) && !stuckTooLong) return
         }
+        finishCleanQueue("未能自动打开清理开关，已解除等待。请再点一次「一键清理」。")
     }
 }

@@ -270,4 +270,17 @@ object CleanDecisionRules {
             0
         }
     }
+
+    /** 过滤不应参与节点查找的窗口包名（本应用悬浮条窗口 + com.android.systemui 状态栏/通知栏） */
+    fun shouldIgnoreCandidateRoot(windowPkg: String?, selfPkg: String): Boolean {
+        if (windowPkg.isNullOrBlank()) return false
+        return windowPkg == selfPkg || windowPkg == "com.android.systemui"
+    }
+
+    fun sanitizePhoneNumber(raw: String): String {
+        val cleaned = raw.trim().filterIndexed { index, ch ->
+            ch.isDigit() || (ch == '+' && index == 0)
+        }
+        return cleaned.take(18)
+    }
 }

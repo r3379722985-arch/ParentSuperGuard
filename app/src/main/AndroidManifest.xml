@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 物理级零联网：刻意不申请 INTERNET 权限，开源透明、无广告、无数据上传 -->
+    <!-- 物理级零联网：刻意不申请 INTERNET、CALL_PHONE、READ_CONTACTS 等敏感权限，开源透明无广告 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
@@ -14,6 +14,14 @@
         android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
+    <!-- 可选高阶能力：通过电脑 ADB 一次性授权后，实现清理时无感静默开关无障碍（重启不失效、免看10秒警告） -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- 可选能力：仅当子女在设置中开启「每周存储告急提醒」时，用于发送本地提醒通知 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 裁剪 WorkManager 默认合并的 FOREGROUND_SERVICE（本应用不使用前台/加急任务），保持权限极简 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
 
     <application
         android:allowBackup="false"
@@ -34,7 +42,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 服务 1：清缓存专用（仅监听系统设置包名，默认清完即自动关闭 disableSelf，不碰银行风控） -->
+        <!-- 服务 1：清缓存专用（仅监听系统设置包名，默认清完即自动关闭，不碰银行风控） -->
         <service
             android:name=".CacheCleanAccessibilityService"
             android:exported="false"
@@ -61,6 +69,19 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/rogue_guard_accessibility_config" />
         </service>
+
+        <!-- 桌面超大「一键安全清理」小组件 -->
+        <receiver
+            android:name=".CleanQuickWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clean_quick_widget_info" />
+        </receiver>
 
     </application>
 </manifest>

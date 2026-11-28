@@ -41,18 +41,39 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private val externalCleanTrigger = MutableStateFlow(0L)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         GuardStore.ensureLoaded(this)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
         setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
-                    ParentSuperGuardApp()
+                    ParentSuperGuardApp(externalCleanTrigger = externalCleanTrigger)
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN, false) == true) {
+            intent.removeExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN)
+            externalCleanTrigger.value = System.currentTimeMillis()
         }
     }
 }
@@ -69,7 +90,7 @@ private fun hasExternalStorageAccess(context: Context): Boolean {
 }
 
 @Composable
-fun ParentSuperGuardApp() {
+fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -78,6 +99,8 @@ fun ParentSuperGuardApp() {
     val cfg by GuardStore.config.collectAsState()
     val cleanState by GuardStore.cleanState.collectAsState()
     val bannerMessage by GuardStore.bannerMessage.collectAsState()
+    val lastCleanSummary by GuardStore.lastCleanSummary.collectAsState()
+    val lastRunDiagLine by GuardStore.lastRunDiagLine.collectAsState()
     val blockLogs by GuardStore.blockLogs.collectAsState()
     val cleanHistory by GuardStore.cleanHistory.collectAsState()
     val checklistDoneIds by GuardStore.checklistDoneIds.collectAsState()
@@ -91,12 +114,17 @@ fun ParentSuperGuardApp() {
     val pausedUntil by GuardStore.guardPausedUntilMs.collectAsState()
     val onboardingCompleted by GuardStore.onboardingCompleted.collectAsState()
     val restrictedConfirmed by GuardStore.restrictedConfirmed.collectAsState()
+    val emergencyName by GuardStore.emergencyName.collectAsState()
+    val emergencyPhone by GuardStore.emergencyPhone.collectAsState()
+    val widgetTriggerTs by externalCleanTrigger.collectAsState()
 
     var snapshot by remember { mutableStateOf(GuardSnapshot()) }
     var scanning by remember { mutableStateOf(false) }
     var hasUsageLive by remember { mutableStateOf(SystemScanner.hasUsageStats(context)) }
     var hasFilesPerm by remember { mutableStateOf(hasExternalStorageAccess(context)) }
+    var hasAdbSilent by remember { mutableStateOf(SecureAccessibilityHelper.hasWriteSecureSettings(context)) }
     var cleanInSettings by remember { mutableStateOf(CacheCleanAccessibilityService.isEnabledInSettings(context)) }
+    var activeScanDeferred by remember { mutableStateOf<Deferred<GuardSnapshot>?>(null) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
     // P3-3 修复：使用 rememberSaveable，旋转屏幕 / 分屏 / 折叠屏展开不丢失页签和解锁状态
@@ -214,37 +242,46 @@ fun ParentSuperGuardApp() {
         }
     }
 
-    fun refreshAll() {
-        if (scanning) return
-        scope.launch {
+    fun startSharedScan(): Deferred<GuardSnapshot> {
+        activeScanDeferred?.takeIf { it.isActive }?.let { return it }
+        val deferred = scope.async {
             scanning = true
-            nowMs = System.currentTimeMillis()
-            hasUsageLive = SystemScanner.hasUsageStats(context)
-            hasFilesPerm = hasExternalStorageAccess(context)
-            cleanInSettings = CacheCleanAccessibilityService.isEnabledInSettings(context)
+            try {
+                nowMs = System.currentTimeMillis()
+                hasUsageLive = SystemScanner.hasUsageStats(context)
+                hasFilesPerm = hasExternalStorageAccess(context)
+                hasAdbSilent = SecureAccessibilityHelper.hasWriteSecureSettings(context)
+                cleanInSettings = CacheCleanAccessibilityService.isEnabledInSettings(context)
 
-            if (CacheCleanAccessibilityService.isServiceRunning() && !restrictedConfirmed) {
-                GuardStore.markRestrictedConfirmed(context, true)
+                if (CacheCleanAccessibilityService.isServiceRunning() && !restrictedConfirmed) {
+                    GuardStore.markRestrictedConfirmed(context, true)
+                }
+                if (GuardStore.sessionActive && !CacheCleanAccessibilityService.isServiceRunning()) {
+                    GuardStore.resetIfServiceNotEnabled(context, waitForBind = GuardStore.waitingSilentBind)
+                }
+                val fresh = SystemScanner.scanSnapshot(context)
+                snapshot = fresh
+                hasUsageLive = fresh.hasUsagePermission
+                CleanQuickWidgetProvider.updateAllWidgets(context)
+                fresh
+            } finally {
+                scanning = false
+                activeScanDeferred = null
             }
-            // P1-3 修复：不再在 ON_RESUME 一刀切取消（防止锁屏认证/授权/转屏误杀任务），
-            // 仅在服务已停止时复位；若用户主动切回主页，由服务 2-hit 看门狗或主页「停止」按钮裁决
-            if (GuardStore.sessionActive && !CacheCleanAccessibilityService.isServiceRunning()) {
-                GuardStore.resetIfServiceNotEnabled()
-            }
-            snapshot = SystemScanner.scanSnapshot(context)
-            hasUsageLive = snapshot.hasUsagePermission
-            scanning = false
         }
+        activeScanDeferred = deferred
+        return deferred
     }
 
-    /** P2-8 & P3-4：共享 45 秒快照新鲜度检查，主页大按钮与「现在去打开」弹窗统一复用 */
+    fun refreshAll() {
+        startSharedScan()
+    }
+
+    /** v7.5 修复：若后台正在扫描（如桌面小组件冷启动触发 ON_RESUME），直接 await 拿到最新快照，绝不返回空快照误报“很干净” */
     suspend fun prepareFreshSnapshot(): GuardSnapshot {
+        activeScanDeferred?.takeIf { it.isActive }?.let { return it.await() }
         return if (snapshot.scannedAtMs == 0L || System.currentTimeMillis() - snapshot.scannedAtMs > 45_000L) {
-            scanning = true
-            val fresh = try { SystemScanner.scanSnapshot(context) } finally { scanning = false }
-            snapshot = fresh
-            hasUsageLive = fresh.hasUsagePermission
-            fresh
+            startSharedScan().await()
         } else {
             snapshot
         }
@@ -267,6 +304,40 @@ fun ParentSuperGuardApp() {
             val targets = cur.cacheCandidates
             val currentSvc = CacheCleanAccessibilityService.instance
             if (targets.isNotEmpty() && currentSvc == null) {
+                if (SecureAccessibilityHelper.hasWriteSecureSettings(context)) {
+                    val availBefore = SystemScanner.getCurrentAvailBytes()
+                    // 不提前删外置文件，交由服务真正绑定启动后统一清理（避免绑定失败误删或重复清理）
+                    val queued = GuardStore.startCleanQueue(
+                        allApps = targets,
+                        availBeforeBytes = availBefore,
+                        extFreedBytes = 0L,
+                        deferExternalCleanToService = true
+                    )
+                    if (queued == 0) {
+                        GuardStore.postBanner("刚刚已经全部清理过啦，手机现在很干净！")
+                        refreshAll()
+                        return@launch
+                    }
+                    GuardStore.markWaitingSilentBind(true)
+                    if (SecureAccessibilityHelper.ensureCacheCleanServiceEnabledSilently(context)) {
+                        var waited = 0
+                        while (CacheCleanAccessibilityService.instance == null && waited < 6000) {
+                            delay(150L)
+                            waited += 150
+                        }
+                        val bound = CacheCleanAccessibilityService.instance
+                        if (bound != null) {
+                            GuardStore.markWaitingSilentBind(false)
+                            bound.beginCacheQueueIfIdle()
+                            return@launch
+                        }
+                        // 开关已静默写入成功，只是系统绑定较慢：保留队列等待 onServiceConnected 自动接上，文案与按钮状态保持一致
+                        GuardStore.postBanner("已帮你打开清理开关，正在等系统响应，请稍等几秒自动开始（若一直没动可点下方「停止清理」重试）。")
+                        return@launch
+                    }
+                    GuardStore.markWaitingSilentBind(false)
+                    GuardStore.resetIfServiceNotEnabled(context)
+                }
                 needSwitchIsZombie = CacheCleanAccessibilityService.isEnabledInSettings(context)
                 showNeedSwitchDialog = true
                 return@launch
@@ -277,6 +348,7 @@ fun ParentSuperGuardApp() {
             if (targets.isEmpty()) {
                 val msg = if (extFreed > 0L) {
                     GuardStore.recordCleanHistory(context, 0, extFreed)
+                    GuardStore.recordExternalOnlySummary(extFreed)
                     "已经清理好了！释放了 ${SystemScanner.formatBytes(extFreed)} 空间，手机现在很干净。"
                 } else {
                     "手机现在很干净，不需要清理啦！"
@@ -297,7 +369,18 @@ fun ParentSuperGuardApp() {
             if (liveNow != null) {
                 liveNow.beginCacheQueue()
             } else {
-                GuardStore.resetIfServiceNotEnabled()
+                GuardStore.resetIfServiceNotEnabled(context)
+            }
+        }
+    }
+
+    LaunchedEffect(widgetTriggerTs) {
+        if (widgetTriggerTs > 0L) {
+            externalCleanTrigger.value = 0L
+            selectedTab = 0
+            if (hasAdminPin) adminUnlocked = false
+            if (!showPermissionCenter && !cleanState.running) {
+                launchCleanOrPrompt()
             }
         }
     }
@@ -379,7 +462,7 @@ fun ParentSuperGuardApp() {
                             val cur = prepareFreshSnapshot()
                             val availBefore = SystemScanner.getCurrentAvailBytes()
                             // 此时无障碍尚未开启，先不提前删外置文件，待用户真正打开开关后由服务启动时统一安全清理
-                            val queuedCount = GuardStore.startCleanQueue(cur.cacheCandidates, availBefore, 0L)
+                            val queuedCount = GuardStore.startCleanQueue(cur.cacheCandidates, availBefore, 0L, deferExternalCleanToService = true)
                             if (queuedCount == 0) {
                                 GuardStore.postBanner("刚刚已经全部清理过啦，手机现在很干净！")
                                 refreshAll()
@@ -388,7 +471,7 @@ fun ParentSuperGuardApp() {
                             try {
                                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                             } catch (_: Exception) {
-                                GuardStore.resetIfServiceNotEnabled()
+                                GuardStore.resetIfServiceNotEnabled(context)
                             }
                         }
                     },
@@ -620,7 +703,10 @@ fun ParentSuperGuardApp() {
                     snapshot = snapshot,
                     cleanState = cleanState,
                     bannerMessage = bannerMessage,
+                    lastCleanSummary = lastCleanSummary,
                     latestCleanRecord = cleanHistory.firstOrNull(),
+                    emergencyName = emergencyName,
+                    emergencyPhone = emergencyPhone,
                     hasUsageLive = hasUsageLive,
                     scanning = scanning,
                     onStartClean = { launchCleanOrPrompt() },
@@ -637,6 +723,10 @@ fun ParentSuperGuardApp() {
                     checklistDoneIds = checklistDoneIds,
                     notifHandledPkgs = notifHandledPkgs,
                     hasAdminPin = hasAdminPin,
+                    lastRunDiagLine = lastRunDiagLine,
+                    emergencyName = emergencyName,
+                    emergencyPhone = emergencyPhone,
+                    hasAdbSilent = hasAdbSilent,
                     scanning = scanning,
                     onOpenPermissionCenter = { showPermissionCenter = true },
                     onRefresh = { refreshAll() }
@@ -651,7 +741,10 @@ fun ElderHomeScreen(
     snapshot: GuardSnapshot,
     cleanState: CleanRunState,
     bannerMessage: String?,
+    lastCleanSummary: LastCleanSummary?,
     latestCleanRecord: String?,
+    emergencyName: String,
+    emergencyPhone: String,
     hasUsageLive: Boolean,
     scanning: Boolean,
     onStartClean: () -> Unit,
@@ -740,7 +833,71 @@ fun ElderHomeScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        if (!bannerMessage.isNullOrBlank()) {
+        // v7.3 大字释放空间成果卡片（长辈最关心“腾出了多少空间”，一眼看清）
+        val showBigFreedCard = !cleanState.running && lastCleanSummary != null &&
+            (lastCleanSummary.freedBytes >= 1024L * 1024L || lastCleanSummary.cleanedApps > 0)
+
+        if (showBigFreedCard && lastCleanSummary != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFDCFCE7))
+            ) {
+                Column(Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (lastCleanSummary.cancelled) "已停止清理" else "清理完成啦！",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF15803D)
+                        )
+                        TextButton(onClick = { GuardStore.dismissCleanResultNotice() }) {
+                            Text("知道了", fontSize = 15.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (lastCleanSummary.freedBytes >= 1024L * 1024L) {
+                        Text(
+                            text = "本次腾出 ${SystemScanner.formatBytes(lastCleanSummary.freedBytes)}",
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF14532D)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    } else if (lastCleanSummary.cleanedApps > 0) {
+                        Text(
+                            text = "已安全清理 ${lastCleanSummary.cleanedApps} 个软件",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF14532D)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    val detailLine = buildString {
+                        if (lastCleanSummary.cleanedApps > 0) {
+                            append("共清理 ${lastCleanSummary.cleanedApps} 个软件缓存")
+                            if (lastCleanSummary.elapsedSec > 0L) append("（用时 ${lastCleanSummary.elapsedSec} 秒）")
+                        } else {
+                            append("已清理旧缩略图与系统日志")
+                        }
+                        if (lastCleanSummary.zeroApps > 0) append("；${lastCleanSummary.zeroApps} 个已为空")
+                        if (lastCleanSummary.skippedApps > 0) append("；${lastCleanSummary.skippedApps} 个已保护跳过")
+                        if (lastCleanSummary.failedApps > 0) append("；${lastCleanSummary.failedApps} 个没找到按钮，可在诊断日志看原因")
+                        append(" · 照片、微信和手机银行完好无损")
+                    }
+                    Text(
+                        text = detailLine,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF166534)
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        } else if (!bannerMessage.isNullOrBlank()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -757,7 +914,7 @@ fun ElderHomeScreen(
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF14532D)
                     )
-                    TextButton(onClick = { GuardStore.postBanner(null) }) {
+                    TextButton(onClick = { GuardStore.dismissCleanResultNotice() }) {
                         Text("知道了", fontSize = 14.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
                     }
                 }
@@ -898,6 +1055,80 @@ fun ElderHomeScreen(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF7C2D12)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        var showAntiScamRules by remember { mutableStateOf(false) }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2))
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("🚨 防诈骗急救 · 拿不准先问孩子", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (emergencyPhone.isNotBlank()) {
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyPhone")))
+                                } catch (_: Exception) {}
+                            },
+                            modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                        ) {
+                            Text("打给$emergencyName", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    } else {
+                        Button(
+                            onClick = { showAntiScamRules = !showAntiScamRules },
+                            modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                        ) {
+                            Text(if (showAntiScamRules) "收起口诀" else "看防骗3铁律", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:96110")))
+                            } catch (_: Exception) {}
+                        },
+                        modifier = Modifier.weight(0.9f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("打 96110", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
+                    }
+                }
+                if (emergencyPhone.isNotBlank()) {
+                    TextButton(
+                        onClick = { showAntiScamRules = !showAntiScamRules },
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Text(
+                            text = if (showAntiScamRules) "收起防骗 3 条铁律" else "点这里看防骗 3 条保命铁律 ›",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFB91C1C)
+                        )
+                    }
+                }
+                if (showAntiScamRules) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "1. 凡是让下载陌生软件、开「屏幕共享」的，100% 是骗子，立刻挂电话！\n" +
+                               "2. 凡是说银行卡涉嫌洗钱、要转到「安全账户」或念验证码的，100% 是骗子！\n" +
+                               "3. 遇到催着转账、理赔退款、说亲人出事的，先挂断给家人打电话核实！",
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF7F1D1D)
                     )
                 }
             }
