@@ -32,6 +32,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private const val APK_VISIBLE_LIMIT = 15
 
 /**
  * 「子女管理与防坑中心」页面（v6.2）：
@@ -225,16 +230,21 @@ fun ChildToolsScreen(
                             onClick = {
                                 isSavingPin = true
                                 scope.launch {
-                                    try {
+                                    val res = try {
                                         withContext(Dispatchers.IO) {
                                             GuardStore.setAdminPin(context, null)
                                         }
-                                        GuardStore.postBanner("已关闭子女管理锁。")
-                                        showPinDialog = false
-                                        pinInput = ""
-                                        pinError = null
                                     } finally {
                                         isSavingPin = false
+                                    }
+                                    when (res) {
+                                        is PinSaveResult.Failed -> pinError = res.reason
+                                        else -> {
+                                            GuardStore.postBanner("已关闭子女管理锁。")
+                                            showPinDialog = false
+                                            pinInput = ""
+                                            pinError = null
+                                        }
                                     }
                                 }
                             }
@@ -546,36 +556,75 @@ fun ChildToolsScreen(
 
                 HorizontalDivider(color = Color(0xFFE2E8F0))
 
+                var pendingTestReminder by remember { mutableStateOf(false) }
+
                 val notifPermLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
                 ) { granted ->
+                    val shouldTest = pendingTestReminder
+                    pendingTestReminder = false
                     if (granted) {
-                        GuardStore.saveConfig(context, cfg.copy(weeklyStorageReminder = true))
-                        StorageReminderWorker.scheduleOrCancel(context, true)
-                        GuardStore.postBanner("已开启每周存储告急提醒（仅在空间小于15%或缓存超1GB时提醒）。")
+                        val latestCfg = GuardStore.config.value
+                        if (!latestCfg.weeklyStorageReminder) {
+                            GuardStore.saveConfig(context, latestCfg.copy(weeklyStorageReminder = true))
+                            StorageReminderWorker.scheduleOrCancel(context, true)
+                        }
+                        if (shouldTest) {
+                            val sent = StorageReminderWorker.postGentleReminderNotification(
+                                context = context,
+                                availBytes = snapshot.availStorageBytes,
+                                cleanableBytes = snapshot.totalCleanableBytes,
+                                isTest = true
+                            )
+                            GuardStore.postBanner(if (sent) "已发送测试提醒到通知栏，下拉即可看到真实效果。" else "发送测试提醒失败，请检查系统通知开关。")
+                        } else {
+                            GuardStore.postBanner("已开启每周存储告急提醒（2 分钟后首次检查，之后每 7 天检查一次）。")
+                        }
                     } else {
-                        GuardStore.postBanner("未授予通知权限，无法开启每周空间提醒。")
+                        GuardStore.postBanner("未授予通知权限，无法发送存储提醒。")
                     }
                 }
 
                 GuardRow(
                     "每周存储告急本地提醒（零耗电）",
-                    "每周检查一次，仅在剩余空间<15%或缓存≥1GB时发一条温和提醒",
+                    "首次 2 分钟后检查，之后每 7 天仅在剩余<15%或缓存≥1GB时温和提醒",
                     cfg.weeklyStorageReminder
                 ) { wantEnable ->
                     if (wantEnable) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !StorageReminderWorker.hasNotificationPermission(context)) {
+                            pendingTestReminder = false
                             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            GuardStore.saveConfig(context, cfg.copy(weeklyStorageReminder = true))
+                            GuardStore.saveConfig(context, GuardStore.config.value.copy(weeklyStorageReminder = true))
                             StorageReminderWorker.scheduleOrCancel(context, true)
-                            GuardStore.postBanner("已开启每周存储告急提醒。")
+                            GuardStore.postBanner("已开启每周存储告急提醒（2 分钟后首次检查）。")
                         }
                     } else {
-                        GuardStore.saveConfig(context, cfg.copy(weeklyStorageReminder = false))
+                        GuardStore.saveConfig(context, GuardStore.config.value.copy(weeklyStorageReminder = false))
                         StorageReminderWorker.scheduleOrCancel(context, false)
                         GuardStore.postBanner("已关闭每周存储提醒。")
                     }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !StorageReminderWorker.hasNotificationPermission(context)) {
+                            pendingTestReminder = true
+                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            val sent = StorageReminderWorker.postGentleReminderNotification(
+                                context = context,
+                                availBytes = snapshot.availStorageBytes,
+                                cleanableBytes = snapshot.totalCleanableBytes,
+                                isTest = true
+                            )
+                            GuardStore.postBanner(if (sent) "已发送测试提醒到通知栏，下拉即可看到真实效果。" else "发送失败，请确认本应用通知权限未被系统屏蔽。")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("立即试一下提醒（发一条测试通知）", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F766E))
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -815,7 +864,7 @@ fun ChildToolsScreen(
         Spacer(Modifier.height(14.dp))
 
         // 7B. ADB 一次性授权无感自动开关无障碍 + 桌面一键清理小组件
-        SilentCleanAndWidgetCard(context = context, hasAdbSilent = hasAdbSilent, onRefresh = onRefresh)
+        SilentCleanAndWidgetCard(context = context, hasAdbSilent = hasAdbSilent)
 
         Spacer(Modifier.height(14.dp))
 
@@ -1116,8 +1165,7 @@ private fun VersionInfoCard(rom: RomFamily) {
 @Composable
 private fun SilentCleanAndWidgetCard(
     context: Context,
-    hasAdbSilent: Boolean,
-    onRefresh: () -> Unit
+    hasAdbSilent: Boolean
 ) {
     val widgetManager = remember { AppWidgetManager.getInstance(context) }
 
@@ -1156,7 +1204,6 @@ private fun SilentCleanAndWidgetCard(
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("PSG_ADB_CMD", SecureAccessibilityHelper.ADB_GRANT_BOTH_COMMAND))
-                        onRefresh()
                         GuardStore.postBanner("已复制一键 ADB 授权命令（附带统计权限），在电脑终端粘贴运行即可。")
                     },
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp),
@@ -1193,7 +1240,6 @@ private fun SilentCleanAndWidgetCard(
 
 @Composable
 private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var scanningApks by remember { mutableStateOf(false) }
@@ -1202,27 +1248,53 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showConfirmDelete by remember { mutableStateOf(false) }
 
+    val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA) }
+
     fun scanNow() {
         if (scanningApks) return
         scanningApks = true
         scope.launch {
             val found = try { ApkResidueScanner.scanResidueApks() } finally { scanningApks = false }
             apkList = found
-            selectedPaths = found.map { it.absolutePath }.toSet()
+            // F1 修复：默认全不选，彻底杜绝隐藏行被误删；用户可手动勾选或点「全选可见」
+            selectedPaths = emptySet()
         }
     }
 
     if (showConfirmDelete) {
-        val selectedTotalBytes = apkList.filter { it.absolutePath in selectedPaths }.sumOf { it.sizeBytes }
+        val selectedItems = apkList
+            .filter { it.absolutePath in selectedPaths }
+            .sortedByDescending { it.lastModifiedMs }
+        val selectedTotalBytes = selectedItems.sumOf { it.sizeBytes }
+        val previewNames = selectedItems.take(10).joinToString("\n") { "• ${it.fileName}" }
+        val moreSuffix = if (selectedItems.size > 10) "\n…等共 ${selectedItems.size} 个安装包" else ""
+        val newestDate = selectedItems.firstOrNull()?.lastModifiedMs?.takeIf { it > 0L }?.let { dateFormatter.format(Date(it)) }
+        val oldestDate = selectedItems.lastOrNull()?.lastModifiedMs?.takeIf { it > 0L }?.let { dateFormatter.format(Date(it)) }
+        val dateRangeLine = if (newestDate != null && oldestDate != null) {
+            if (newestDate == oldestDate) "文件日期：$newestDate" else "日期范围：$oldestDate 至 $newestDate"
+        } else ""
+
         AlertDialog(
             onDismissRequest = { showConfirmDelete = false },
-            title = { Text("确认删除旧安装包？", fontWeight = FontWeight.Bold) },
+            title = { Text("确认删除选中的 ${selectedItems.size} 个旧安装包？", fontWeight = FontWeight.Bold) },
             text = {
-                Text(
-                    text = "将删除选中的 ${selectedPaths.size} 个 .apk 安装包（共 ${SystemScanner.formatBytes(selectedTotalBytes)}）。删除安装包不会卸载已安装好的软件，也绝不碰照片和微信聊天。",
-                    fontSize = 14.sp,
-                    color = Color(0xFF334155)
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = "共释放 ${SystemScanner.formatBytes(selectedTotalBytes)}（不会卸载已装好的软件，绝不碰照片和微信聊天）。",
+                        fontSize = 13.5.sp,
+                        color = Color(0xFF334155)
+                    )
+                    if (dateRangeLine.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(dateRangeLine, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF475569))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = previewNames + moreSuffix,
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF0F172A)
+                    )
+                }
             },
             confirmButton = {
                 Button(
@@ -1260,7 +1332,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("📦 残留 .apk 安装包专项清理", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                    Text("只扫描下载目录中装完忘删的 .apk，绝不碰照片和文档", fontSize = 13.sp, color = Color(0xFF64748B))
+                    Text("只扫描系统下载、微信下载与浏览器下载目录中的 .apk，绝不碰照片和文档", fontSize = 13.sp, color = Color(0xFF64748B))
                 }
                 TextButton(
                     onClick = {
@@ -1276,12 +1348,39 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                 if (scanningApks) {
                     Text("正在扫描下载目录中的旧安装包...", fontSize = 14.sp, color = Color(0xFF475569))
                 } else if (apkList.isEmpty()) {
-                    Text("没有发现残留的 .apk 安装包（需在权限中心开启文件清理权限才可扫描 Download 目录）。", fontSize = 13.5.sp, color = Color(0xFF15803D))
+                    Text("没有发现残留的 .apk 安装包（需在权限中心开启文件清理权限才可扫描下载目录）。", fontSize = 13.5.sp, color = Color(0xFF15803D))
                 } else {
+                    val visibleApks = if (expandAllApks) apkList else apkList.take(APK_VISIBLE_LIMIT)
+                    val visiblePathSet = visibleApks.map { it.absolutePath }.toSet()
+                    val allVisibleSelected = visiblePathSet.isNotEmpty() && visiblePathSet.all { it in selectedPaths }
                     val totalSize = apkList.filter { it.absolutePath in selectedPaths }.sumOf { it.sizeBytes }
-                    val visibleApks = if (expandAllApks) apkList else apkList.take(15)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "按时间从新到旧排序（共 ${apkList.size} 个，已选 ${selectedPaths.size} 个）",
+                            fontSize = 12.5.sp,
+                            color = Color(0xFF64748B)
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedPaths = if (allVisibleSelected) {
+                                    selectedPaths - visiblePathSet
+                                } else {
+                                    selectedPaths + visiblePathSet
+                                }
+                            }
+                        ) {
+                            Text(if (allVisibleSelected) "取消可见" else "全选可见", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
                     visibleApks.forEach { item ->
                         val checked = item.absolutePath in selectedPaths
+                        val dateLabel = if (item.lastModifiedMs > 0L) " · ${dateFormatter.format(Date(item.lastModifiedMs))}" else ""
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1295,7 +1394,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(item.fileName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
                                 Text(
-                                    text = "${item.folderHint} · ${SystemScanner.formatBytes(item.sizeBytes)}",
+                                    text = "${item.folderHint} · ${SystemScanner.formatBytes(item.sizeBytes)}$dateLabel",
                                     fontSize = 12.5.sp,
                                     color = Color(0xFF64748B)
                                 )
@@ -1303,7 +1402,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                         }
                         HorizontalDivider(color = Color(0xFFF1F5F9))
                     }
-                    if (apkList.size > 15) {
+                    if (apkList.size > APK_VISIBLE_LIMIT) {
                         TextButton(
                             onClick = { expandAllApks = !expandAllApks },
                             modifier = Modifier.fillMaxWidth()
@@ -1331,14 +1430,13 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
                         ) {
                             Text(
-                                text = "删除选中的 ${selectedPaths.size} 个（${SystemScanner.formatBytes(totalSize)}）",
+                                text = if (selectedPaths.isEmpty()) "请先勾选要删的安装包" else "删除选中的 ${selectedPaths.size} 个（${SystemScanner.formatBytes(totalSize)}）",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         }
                     }
-                    // end apk actions
                 }
             }
         }

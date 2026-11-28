@@ -19,6 +19,9 @@
         tools:ignore="ProtectedPermissions" />
     <!-- 可选能力：仅当子女在设置中开启「每周存储告急提醒」时，用于发送本地提醒通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 裁剪 WorkManager 默认合并的 FOREGROUND_SERVICE（本应用不使用前台/加急任务），保持权限极简 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
 
     <application
         android:allowBackup="false"

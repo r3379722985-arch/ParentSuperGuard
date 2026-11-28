@@ -53,7 +53,7 @@ object CleanDiagLogger {
                         val merged = if (existing.isEmpty()) {
                             diskLines
                         } else {
-                            (diskLines + existing).distinct().takeLast(MAX_LINES)
+                            (diskLines + existing).takeLast(MAX_LINES)
                         }
                         _lines.value = merged
                     }

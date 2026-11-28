@@ -59,3 +59,5 @@
 ## 📄 开源协议
 
 基于 [Apache License 2.0](LICENSE) 开源。详细隐私与安全边界请阅读 [PRIVACY.md](PRIVACY.md) 与 [SECURITY.md](SECURITY.md)。
+
+> 权限透明说明：每周存储提醒使用 Android 官方 `WorkManager` 实现，编译期会自动合并 `WAKE_LOCK`、`ACCESS_NETWORK_STATE`、`RECEIVE_BOOT_COMPLETED` 三个调度权限（`FOREGROUND_SERVICE` 已通过 `tools:node="remove"` 显式移除）；本应用依旧**不申请 `INTERNET`**，物理级零联网。

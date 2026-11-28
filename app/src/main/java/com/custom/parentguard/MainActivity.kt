@@ -257,7 +257,7 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                     GuardStore.markRestrictedConfirmed(context, true)
                 }
                 if (GuardStore.sessionActive && !CacheCleanAccessibilityService.isServiceRunning()) {
-                    GuardStore.resetIfServiceNotEnabled()
+                    GuardStore.resetIfServiceNotEnabled(context)
                 }
                 val fresh = SystemScanner.scanSnapshot(context)
                 snapshot = fresh
@@ -320,7 +320,7 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                     }
                     if (SecureAccessibilityHelper.ensureCacheCleanServiceEnabledSilently(context)) {
                         var waited = 0
-                        while (CacheCleanAccessibilityService.instance == null && waited < 2600) {
+                        while (CacheCleanAccessibilityService.instance == null && waited < 6000) {
                             delay(150L)
                             waited += 150
                         }
@@ -329,8 +329,11 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                             bound.beginCacheQueueIfIdle()
                             return@launch
                         }
+                        // 开关已静默写入成功，只是系统绑定较慢：保留队列等待 onServiceConnected 自动接上，绝不丢弃队列
+                        GuardStore.postBanner("已帮你打开清理开关，稍等两秒再点一次「一键清理」就会自动开始（不用进设置）。")
+                        return@launch
                     }
-                    GuardStore.resetIfServiceNotEnabled()
+                    GuardStore.resetIfServiceNotEnabled(context)
                 }
                 needSwitchIsZombie = CacheCleanAccessibilityService.isEnabledInSettings(context)
                 showNeedSwitchDialog = true
@@ -363,7 +366,7 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
             if (liveNow != null) {
                 liveNow.beginCacheQueue()
             } else {
-                GuardStore.resetIfServiceNotEnabled()
+                GuardStore.resetIfServiceNotEnabled(context)
             }
         }
     }
@@ -465,7 +468,7 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                             try {
                                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                             } catch (_: Exception) {
-                                GuardStore.resetIfServiceNotEnabled()
+                                GuardStore.resetIfServiceNotEnabled(context)
                             }
                         }
                     },
@@ -877,6 +880,9 @@ fun ElderHomeScreen(
                         } else {
                             append("已清理旧缩略图与系统日志")
                         }
+                        if (lastCleanSummary.zeroApps > 0) append("；${lastCleanSummary.zeroApps} 个已为空")
+                        if (lastCleanSummary.skippedApps > 0) append("；${lastCleanSummary.skippedApps} 个已保护跳过")
+                        if (lastCleanSummary.failedApps > 0) append("；${lastCleanSummary.failedApps} 个没找到按钮，可在诊断日志看原因")
                         append(" · 照片、微信和手机银行完好无损")
                     }
                     Text(

@@ -18,7 +18,8 @@ object ApkResidueScanner {
     private val SCAN_DIRS = listOf(
         "Download" to "系统下载",
         "Download/WeiXin" to "微信下载",
-        "Documents" to "文档目录",
+        "Download/Weixin" to "微信下载",
+        "tencent/MicroMsg/Download" to "微信旧版下载",
         "QQBrowser" to "QQ浏览器下载",
         "UCDownloads" to "UC浏览器下载",
         "Quark/Download" to "夸克下载",
@@ -44,7 +45,7 @@ object ApkResidueScanner {
             }
         } catch (_: Exception) {
         }
-        found.values.sortedByDescending { it.sizeBytes }
+        found.values.sortedByDescending { it.lastModifiedMs }
     }
 
     suspend fun deleteSelectedApks(paths: Set<String>): Pair<Int, Long> = withContext(Dispatchers.IO) {

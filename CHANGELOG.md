@@ -1,5 +1,16 @@
 # 更新日志（Changelog）
 
+## v7.5（F1～F13 审查清单全项收口版）
+严格按真机审查清单逐条修复 F1～F13（P1×2、P2×6、P3×5），**零改动**已真机验证通过的清理状态机、无障碍 meta-data、ADB 字符串拼装、白名单编解码与构建签名配置：
+
+* **[F1/F9/F13]** 残留 `.apk` 清理改为默认全不选（提供「全选可见」按钮与统一常量 `APK_VISIBLE_LIMIT = 15`），按修改时间倒序排列，删除确认框列出最多 10 个文件名与日期范围；补全 `Download/Weixin` 与 `tencent/MicroMsg/Download` 并移除 `Documents`；清理未用 `context` 告警。
+* **[F2]** 无感模式绑定等待由 2.6 秒放宽至 6 秒，超时不再丢弃队列或误弹手动弹窗，保留队列等待 `onServiceConnected` 自动接管；`resetIfServiceNotEnabled(context)` 改为真实检测服务状态 + 90 秒卡死兜底。
+* **[F3]** 通过 `tools:node="remove"` 裁剪 `WorkManager` 默认合并的 `FOREGROUND_SERVICE` 权限，并在 `README.md` / `PRIVACY.md` 透明说明调度权限。
+* **[F4/F11]** 每周提醒首次检查提前至开启后 2 分钟（之后每 7 天一次），新增「立即试一下提醒」测试按钮；权限回调改为读取实时 `GuardStore.config.value`。
+* **[F5/F6]** 修复 `ElderVoiceHelper` TTS 构造器同步回调自引用问题（延后至主线程读 `activeTts`），新增 `setLanguage(Locale.CHINA)` 缺失中文语音包检测与一次性提示。
+* **[F7/F8]** 长辈大字释放卡片追加未命中/已空/已保护跳过诚实明细；恢复关闭子女管理锁失败时的 `PinSaveResult.Failed` 错误提示。
+* **[F10/F12/F13]** 移除「复制 ADB 命令」的冗余全机重扫；移除 `CleanDiagLogger.ensureLoaded` 的 `.distinct()` 防吞行；删除 `dismissCleanResultNotice()` 重复赋值。
+
 ## v7.5（v7.4 深度自检全项修复版）
 对 v7.4 新增的 7 项功能逐行复查，修复了 7 个在真机上会踩坑的真实 Bug（零改动已验证的清理状态机）：
 

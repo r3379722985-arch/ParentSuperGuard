@@ -248,7 +248,6 @@ object GuardStore {
     fun dismissCleanResultNotice() {
         _bannerMessage.value = null
         _lastCleanSummary.value = null
-        _lastCleanSummary.value = null
     }
 
 
@@ -888,9 +887,11 @@ object GuardStore {
         }
     }
 
-    fun resetIfServiceNotEnabled() {
-        if (sessionActive) {
-            finishCleanQueue("您尚未开启清缓存开关（或系统刚休眠了该服务），已自动解除等待，随时可重新点击。")
-        }
+    fun resetIfServiceNotEnabled(context: Context) {
+        if (!sessionActive) return
+        if (CacheCleanAccessibilityService.isServiceRunning()) return
+        val stuckTooLong = System.currentTimeMillis() - sessionStartedAtMs > 90_000L
+        if (CacheCleanAccessibilityService.isEnabledInSettings(context) && !stuckTooLong) return
+        finishCleanQueue("未能自动打开清理开关，已解除等待。请再点一次「一键清理」。")
     }
 }

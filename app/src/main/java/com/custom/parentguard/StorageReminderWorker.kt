@@ -69,7 +69,7 @@ class StorageReminderWorker(
                     .build()
                 val req = PeriodicWorkRequestBuilder<StorageReminderWorker>(7, TimeUnit.DAYS)
                     .setConstraints(constraints)
-                    .setInitialDelay(7, TimeUnit.DAYS)
+                    .setInitialDelay(2, TimeUnit.MINUTES)
                     .build()
                 wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, req)
             } catch (_: Exception) {
@@ -108,7 +108,7 @@ class StorageReminderWorker(
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
-                val title = if (isTest) "测试提醒：手机空间守护已开启" else "手机空间有点满了，可以清理啦"
+                val title = if (isTest) "测试提醒：手机空间守护已开启（这条就是真实提醒的样子）" else "手机空间有点满了，可以清理啦"
                 val body = if (cleanableBytes >= 5L * 1024L * 1024L) {
                     "当前剩余 ${SystemScanner.formatBytes(availBytes)}，可安全清理约 ${SystemScanner.formatBytes(cleanableBytes)}（绝不删照片和微信）。"
                 } else {
