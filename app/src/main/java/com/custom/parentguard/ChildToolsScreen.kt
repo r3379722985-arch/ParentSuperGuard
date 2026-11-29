@@ -966,6 +966,10 @@ fun ChildToolsScreen(
 
             else -> {
         // ==================== 分区 3：设置、隐身锁、大字卡与诊断 ====================
+        UpdateEntryCard()
+
+        Spacer(Modifier.height(14.dp))
+
         // 隐身入口模式（防长辈误触子女设置）
         Card(
             modifier = Modifier.fillMaxWidth(),
