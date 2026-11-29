@@ -28,6 +28,13 @@ object ApkResidueScanner {
         "Android/data/com.tencent.mm/MicroMsg/Download" to "微信文件下载"
     )
 
+    fun normalizePathKey(path: String): String = path.trim().lowercase()
+
+    private fun normalizePathKey(file: File): String {
+        val raw = try { file.canonicalPath } catch (_: Exception) { file.absolutePath }
+        return normalizePathKey(raw)
+    }
+
     fun isSafeRemovableApkFileName(fileName: String): Boolean {
         val trimmed = fileName.trim()
         if (trimmed.length <= 4) return false
@@ -50,14 +57,24 @@ object ApkResidueScanner {
         found.values.sortedByDescending { it.lastModifiedMs }
     }
 
+    private fun resolveAllowedApkCanonicalDirs(): List<String> {
+        val root = try { Environment.getExternalStorageDirectory() } catch (_: Exception) { return emptyList() }
+        return SCAN_DIRS.mapNotNull { (rel, _) ->
+            try { File(root, rel).canonicalPath } catch (_: Exception) { null }
+        }
+    }
+
     suspend fun deleteSelectedApks(context: Context, paths: Set<String>): Pair<Int, Long> = withContext(Dispatchers.IO) {
         var deletedCount = 0
         var freedBytes = 0L
         val deletedPaths = mutableListOf<String>()
+        val allowedDirs = resolveAllowedApkCanonicalDirs()
         for (p in paths) {
             try {
                 val f = File(p)
                 if (f.exists() && f.isFile && isSafeRemovableApkFileName(f.name)) {
+                    val canon = try { f.canonicalPath } catch (_: Exception) { continue }
+                    if (!LargeMediaCleaner.isPathWithinAllowedDirs(canon, allowedDirs)) continue
                     val size = f.length().coerceAtLeast(0L)
                     if (f.delete()) {
                         deletedCount++
@@ -93,10 +110,10 @@ object ApkResidueScanner {
         val children = dir.listFiles() ?: return
         for (child in children) {
             if (child.isFile && isSafeRemovableApkFileName(child.name)) {
-                val path = child.absolutePath
-                if (path !in out) {
-                    out[path] = ApkResidueItem(
-                        absolutePath = path,
+                val dedupKey = normalizePathKey(child)
+                if (dedupKey !in out) {
+                    out[dedupKey] = ApkResidueItem(
+                        absolutePath = child.absolutePath,
                         fileName = child.name,
                         folderHint = hint,
                         sizeBytes = child.length().coerceAtLeast(0L),

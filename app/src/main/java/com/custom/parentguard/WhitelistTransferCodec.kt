@@ -7,7 +7,8 @@ data class FamilyBackupPayload(
     val voiceAnnounceOnFinish: Boolean?,
     val weeklyStorageReminder: Boolean?,
     val emergencyName: String?,
-    val emergencyPhone: String?
+    val emergencyPhone: String?,
+    val hideChildTabOnHome: Boolean? = null
 )
 
 /**
@@ -38,6 +39,7 @@ object WhitelistTransferCodec {
             append("\"forceStop\":${cfg.alsoForceStopOnClean},")
             append("\"voice\":${cfg.voiceAnnounceOnFinish},")
             append("\"weeklyRemind\":${cfg.weeklyStorageReminder},")
+            append("\"hideChildTab\":${cfg.hideChildTabOnHome},")
             append("\"emergencyName\":\"${escapeJson(emergencyName)}\",")
             append("\"emergencyPhone\":\"${escapeJson(emergencyPhone)}\"")
             append("}")
@@ -76,7 +78,8 @@ object WhitelistTransferCodec {
             voiceAnnounceOnFinish = bools["voice"],
             weeklyStorageReminder = bools["weeklyRemind"],
             emergencyName = strings["emergencyName"],
-            emergencyPhone = strings["emergencyPhone"]
+            emergencyPhone = strings["emergencyPhone"],
+            hideChildTabOnHome = bools["hideChildTab"]
         )
     }
 

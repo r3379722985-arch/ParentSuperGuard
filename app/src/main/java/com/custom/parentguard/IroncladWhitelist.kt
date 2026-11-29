@@ -157,6 +157,38 @@ object IroncladWhitelist {
         "com.kmxs.reader"
     )
 
+
+    /** 常见远控 / 屏幕共享工具（电诈高发诱导安装；若为子女自用可点「子女自用·标安全」加入个人保护名单消警） */
+    val REMOTE_CONTROL_PACKAGES = setOf(
+        "com.oray.sunlogin",
+        "com.oray.sunlogin.service",
+        "com.awesun.control",
+        "com.todesk",
+        "com.todesk.android",
+        "com.anydesk.anydeskandroid",
+        "com.teamviewer.quicksupport.market",
+        "com.teamviewer.teamviewer.market.mobile",
+        "com.teamviewer.host.market",
+        "com.sand.airdroid",
+        "com.sand.airmirror",
+        "com.sand.airdroidkids",
+        "com.carriez.flutter_hbb",
+        "com.splashtop.remote.pad.v2",
+        "com.splashtop.sos",
+        "com.zoho.assist.customer"
+    )
+
+    /** 强特征涉诈伪装会议 / 屏幕共享马甲关键词（用于安装弹窗拦截 + 反诈列表标记，极低误报） */
+    val SCAM_REMOTE_NAME_HINTS = listOf(
+        "屏幕共享", "银联会议", "中银会议", "抖音会议", "安全会议",
+        "百万保障", "客服共享", "云视听客服", "安心会议", "畅连客服"
+    )
+
+    /** 宽泛远控/客服关键词（仅用于子女端反诈列表提醒核对，绝不用于自动拦截安装弹窗以防误伤） */
+    val REMOTE_GENERIC_HINTS = listOf(
+        "远程协助", "远程控制", "云客服"
+    )
+
     val ROGUE_NAME_HINTS = listOf(
         "极速清理", "强力清理", "一键清理", "手机清理大师", "内存清理",
         "手机加速", "内存优化", "省电大师", "领现金", "领红包",
@@ -196,6 +228,20 @@ object IroncladWhitelist {
     ): Boolean {
         if (isStrictlyProtectedFromClean(packageName, selfPackage, customProtected)) return true
         return packageName in TRUSTED_REGULAR_APPS
+    }
+
+
+    /** 判定是否属于高危远控 / 涉诈屏幕共享软件（已加入个人保护名单或内置铁壁名单的绝不误报） */
+    fun isHighRiskRemoteOrScamApp(
+        packageName: String,
+        label: String,
+        selfPackage: String,
+        customProtected: Set<String> = emptySet()
+    ): Boolean {
+        if (isStrictlyProtectedFromClean(packageName, selfPackage, customProtected)) return false
+        if (packageName in REMOTE_CONTROL_PACKAGES) return true
+        if (SCAM_REMOTE_NAME_HINTS.any { label.contains(it, ignoreCase = true) }) return true
+        return REMOTE_GENERIC_HINTS.any { label.contains(it, ignoreCase = true) }
     }
 
     fun isSuspectRogueLabel(label: String): Boolean {

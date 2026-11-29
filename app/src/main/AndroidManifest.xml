@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 物理级零联网：刻意不申请 INTERNET、CALL_PHONE、READ_CONTACTS 等敏感权限，开源透明无广告 -->
+    <!-- 物理级零联网：刻意不申请 INTERNET、CALL_PHONE、READ_CONTACTS、CAMERA 等敏感权限，开源透明无广告 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
@@ -17,6 +17,10 @@
     <!-- 可选高阶能力：通过电脑 ADB 一次性授权后，实现清理时无感静默开关无障碍（重启不失效、免看10秒警告） -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- 仅用于离线断网自检读取 Wi-Fi/蜂窝连接态（不含 INTERNET，无法联网） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 仅用于长辈「一键恢复大音量」普通权限（安装即授、不弹窗、零联网） -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- 可选能力：仅当子女在设置中开启「每周存储告急提醒」时，用于发送本地提醒通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 裁剪 WorkManager 默认合并的 FOREGROUND_SERVICE（本应用不使用前台/加急任务），保持权限极简 -->
@@ -40,6 +44,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- 服务 1：清缓存专用（仅监听系统设置包名，默认清完即自动关闭，不碰银行风控） -->
@@ -82,6 +89,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/clean_quick_widget_info" />
         </receiver>
+
+        <!-- 仅用于子女在大视频/误触截屏清理前，安全调用系统相册/播放器只读预览 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 </manifest>

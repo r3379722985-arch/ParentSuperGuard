@@ -46,9 +46,17 @@ data class InstalledAppAuditItem(
     val isBuiltInStrict: Boolean,
     val isCustomLocked: Boolean,
     val isTrustedRegular: Boolean,
-    val isSuspectRogue: Boolean
+    val isSuspectRogue: Boolean,
+    val isHighRiskRemote: Boolean = false,
+    val firstInstallTimeMs: Long = 0L
 ) {
     val isStrictProtected: Boolean get() = isBuiltInStrict || isCustomLocked
+
+    fun isInstalledWithinDays(nowMs: Long, days: Int = 7): Boolean {
+        if (firstInstallTimeMs <= 0L) return false
+        val age = nowMs - firstInstallTimeMs
+        return age in 0L..(days * 86_400_000L)
+    }
 }
 
 data class NotificationMuteCandidate(
@@ -67,7 +75,8 @@ data class GuardConfig(
     val exportDiagToDownload: Boolean = false,
     val weeklyStorageReminder: Boolean = false,
     val voiceAnnounceOnFinish: Boolean = false,
-    val captureTimeoutUiSnapshot: Boolean = false
+    val captureTimeoutUiSnapshot: Boolean = false,
+    val hideChildTabOnHome: Boolean = false
 )
 
 data class CleanRunState(
@@ -108,6 +117,16 @@ data class GuardSnapshot(
     val usedStorageBytes: Long get() = (totalStorageBytes - availStorageBytes).coerceAtLeast(0L)
     val totalCleanableBytes: Long get() = totalAppCacheBytes + safeThumbBytes + safeLogBytes
     val suspectRogueCount: Int get() = auditedApps.count { it.isSuspectRogue }
+    val highRiskRemoteApps: List<InstalledAppAuditItem> get() = auditedApps.filter { it.isHighRiskRemote }
+    val highRiskRemoteCount: Int get() = highRiskRemoteApps.size
+    val antiScamAlertCount: Int get() = auditedApps.count { it.isHighRiskRemote || it.isSuspectRogue }
+    val recentInstalledApps: List<InstalledAppAuditItem>
+        get() {
+            val refMs = if (scannedAtMs > 0L) scannedAtMs else System.currentTimeMillis()
+            return auditedApps
+                .filter { it.isInstalledWithinDays(refMs, 7) }
+                .sortedByDescending { it.firstInstallTimeMs }
+        }
 }
 
 object GuardStore {
@@ -144,8 +163,12 @@ object GuardStore {
     private const val K_WEEKLY_REMIND = "weekly_storage_reminder_v1"
     private const val K_VOICE_ANNOUNCE = "voice_announce_finish_v1"
     private const val K_TIMEOUT_UI_SNAP = "capture_timeout_ui_snap_v1"
+    private const val K_HIDE_CHILD_TAB = "hide_child_tab_on_home_v1"
     private const val K_EMERGENCY_NAME = "emergency_contact_name_v1"
     private const val K_EMERGENCY_PHONE = "emergency_contact_phone_v1"
+    private const val K_HOME_ADDRESS = "family_home_address_v1"
+    private const val K_WIFI_NAME = "family_wifi_name_v1"
+    private const val K_WIFI_PASS = "family_wifi_pass_v1"
 
     const val MAX_APPS_PER_BATCH = 20
     const val RECENTLY_CLEANED_TTL_MS = 10L * 60_000L
@@ -216,6 +239,15 @@ object GuardStore {
     private val _emergencyPhone = MutableStateFlow("")
     val emergencyPhone: StateFlow<String> = _emergencyPhone.asStateFlow()
 
+    private val _homeAddress = MutableStateFlow("")
+    val homeAddress: StateFlow<String> = _homeAddress.asStateFlow()
+
+    private val _wifiName = MutableStateFlow("")
+    val wifiName: StateFlow<String> = _wifiName.asStateFlow()
+
+    private val _wifiPassword = MutableStateFlow("")
+    val wifiPassword: StateFlow<String> = _wifiPassword.asStateFlow()
+
     @Volatile private var hasLoadedOnce: Boolean = false
     @Volatile var queue: List<AppCacheCandidate> = emptyList(); private set
     @Volatile var queueIndex: Int = 0; private set
@@ -242,7 +274,11 @@ object GuardStore {
         _rogueServiceConnected.value = connected
     }
 
-    fun postBanner(msg: String?) {
+    /** P2-1 修复：默认不抹掉清理大字成果卡（防异步语音/后台提示误清成果）；仅在主动交互反馈时显式传 clearCleanSummary = true */
+    fun postBanner(msg: String?, clearCleanSummary: Boolean = false) {
+        if (clearCleanSummary && msg != null) {
+            _lastCleanSummary.value = null
+        }
         _bannerMessage.value = msg
     }
 
@@ -266,6 +302,24 @@ object GuardStore {
         }
     }
 
+
+    fun saveFamilyInfoCard(context: Context, address: String, wifiName: String, wifiPassword: String) {
+        val safeAddr = address.trim().take(120)
+        val safeWifi = wifiName.trim().take(48)
+        val safePass = wifiPassword.trim().take(48)
+        _homeAddress.value = safeAddr
+        _wifiName.value = safeWifi
+        _wifiPassword.value = safePass
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(K_HOME_ADDRESS, safeAddr)
+                .putString(K_WIFI_NAME, safeWifi)
+                .putString(K_WIFI_PASS, safePass)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
     fun exportBackupJson(): String {
         return WhitelistTransferCodec.encode(
             customProtected = _customProtected.value,
@@ -284,7 +338,8 @@ object GuardStore {
             autoDisableCleanAccessibility = payload.autoDisableCleanAccessibility ?: curCfg.autoDisableCleanAccessibility,
             alsoForceStopOnClean = payload.alsoForceStopOnClean ?: curCfg.alsoForceStopOnClean,
             voiceAnnounceOnFinish = payload.voiceAnnounceOnFinish ?: curCfg.voiceAnnounceOnFinish,
-            weeklyStorageReminder = payload.weeklyStorageReminder ?: curCfg.weeklyStorageReminder
+            weeklyStorageReminder = payload.weeklyStorageReminder ?: curCfg.weeklyStorageReminder,
+            hideChildTabOnHome = payload.hideChildTabOnHome ?: curCfg.hideChildTabOnHome
         )
         try {
             val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -297,7 +352,8 @@ object GuardStore {
         if (!payload.emergencyPhone.isNullOrBlank()) {
             saveEmergencyContact(context, payload.emergencyName ?: "孩子", payload.emergencyPhone)
         }
-        return Pair(true, "导入成功！已合并 ${payload.customProtected.size} 项个人保护名单与核心设置。")
+        val hideNote = if (nextCfg.hideChildTabOnHome) "（已同步隐身入口：主页连点顶部「手机安心清理」5 次进子女设置）" else ""
+        return Pair(true, "导入成功！已合并 ${payload.customProtected.size} 项个人保护名单与核心设置。$hideNote")
     }
 
     fun recordExternalOnlySummary(freedBytes: Long) {
@@ -569,10 +625,14 @@ object GuardStore {
                 exportDiagToDownload = sp.getBoolean(K_DIAG_DOWNLOAD, false),
                 weeklyStorageReminder = sp.getBoolean(K_WEEKLY_REMIND, false),
                 voiceAnnounceOnFinish = sp.getBoolean(K_VOICE_ANNOUNCE, false),
-                captureTimeoutUiSnapshot = sp.getBoolean(K_TIMEOUT_UI_SNAP, false)
+                captureTimeoutUiSnapshot = sp.getBoolean(K_TIMEOUT_UI_SNAP, false),
+                hideChildTabOnHome = sp.getBoolean(K_HIDE_CHILD_TAB, false)
             )
             _emergencyName.value = (sp.getString(K_EMERGENCY_NAME, "孩子") ?: "孩子").ifBlank { "孩子" }
             _emergencyPhone.value = sp.getString(K_EMERGENCY_PHONE, "") ?: ""
+            _homeAddress.value = sp.getString(K_HOME_ADDRESS, "") ?: ""
+            _wifiName.value = sp.getString(K_WIFI_NAME, "") ?: ""
+            _wifiPassword.value = sp.getString(K_WIFI_PASS, "") ?: ""
             _blockedCount.value = sp.getInt(K_BLOCKED, 0)
             val savedLogs = sp.getString(K_LOGS, "") ?: ""
             _blockLogs.value = savedLogs.split("\n").filter { it.isNotBlank() }.take(15)
@@ -624,6 +684,7 @@ object GuardStore {
                 .putBoolean(K_WEEKLY_REMIND, cfg.weeklyStorageReminder)
                 .putBoolean(K_VOICE_ANNOUNCE, cfg.voiceAnnounceOnFinish)
                 .putBoolean(K_TIMEOUT_UI_SNAP, cfg.captureTimeoutUiSnapshot)
+                .putBoolean(K_HIDE_CHILD_TAB, cfg.hideChildTabOnHome)
                 .apply()
             _config.value = cfg
         } catch (_: Exception) {

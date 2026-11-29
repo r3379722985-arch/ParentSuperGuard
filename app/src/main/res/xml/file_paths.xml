@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="screenshots_pic" path="Pictures/Screenshots" />
+    <external-path name="screenshots_dcim" path="DCIM/Screenshots" />
+    <external-path name="dcim_camera" path="DCIM/Camera" />
+    <external-path name="movies" path="Movies" />
+    <external-path name="download" path="Download" />
+    <external-path name="weixin_pic_upper" path="Pictures/WeiXin" />
+    <external-path name="weixin_pic_lower" path="Pictures/Weixin" />
+</paths>

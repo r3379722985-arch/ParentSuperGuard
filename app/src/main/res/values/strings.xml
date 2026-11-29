@@ -5,4 +5,10 @@
     <string name="rogue_service_desc">【可选】拦截高风险未知来源安装包弹窗、快应用广告弹窗与流氓清理/领红包马甲乱跳。若家长常用银行软件对常驻无障碍敏感，可关闭此项，改用系统自带禁止安装未知应用。</string>
     <string name="widget_label">手机一键安全清理</string>
     <string name="widget_description">长辈桌面大按钮：点一下安全清理高缓存软件，绝不删照片、微信和手机银行。</string>
+    <string name="shortcut_clean_short">一键安全清理</string>
+    <string name="shortcut_clean_long">一键安全清理手机缓存</string>
+    <string name="shortcut_volume_short">恢复大音量</string>
+    <string name="shortcut_volume_long">一键恢复铃声与媒体大音量</string>
+    <string name="shortcut_card_short">家庭大字卡</string>
+    <string name="shortcut_card_long">打开住址、电话与Wi-Fi大字卡</string>
 </resources>

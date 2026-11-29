@@ -4,7 +4,6 @@ import android.app.AppOpsManager
 import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.os.Process
@@ -101,8 +100,8 @@ object SystemScanner {
             null
         }
         val userHandle = Process.myUserHandle()
-        val installed = try {
-            pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        val installedPackages = try {
+            pm.getInstalledPackages(0)
         } catch (_: Exception) {
             emptyList()
         }
@@ -111,7 +110,8 @@ object SystemScanner {
         val audits = mutableListOf<InstalledAppAuditItem>()
         val notifCandidates = mutableListOf<NotificationMuteCandidate>()
 
-        for (info in installed) {
+        for (pkgInfo in installedPackages) {
+            val info = pkgInfo.applicationInfo ?: continue
             if (info.packageName == context.packageName) continue
             val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 
@@ -140,6 +140,8 @@ object SystemScanner {
             val strictProtected = builtInStrict || isCustomLocked
             val trustedRegular = !strictProtected && IroncladWhitelist.isTrustedFamilyApp(info.packageName, context.packageName, customLocked)
             val suspectRogue = !strictProtected && !trustedRegular && IroncladWhitelist.isSuspectRogueLabel(label)
+            val highRiskRemote = !strictProtected && IroncladWhitelist.isHighRiskRemoteOrScamApp(info.packageName, label, context.packageName, customLocked)
+            val firstInstallTime = pkgInfo.firstInstallTime.coerceAtLeast(0L)
 
             audits.add(
                 InstalledAppAuditItem(
@@ -148,7 +150,9 @@ object SystemScanner {
                     isBuiltInStrict = builtInStrict,
                     isCustomLocked = isCustomLocked,
                     isTrustedRegular = trustedRegular,
-                    isSuspectRogue = suspectRogue
+                    isSuspectRogue = suspectRogue,
+                    isHighRiskRemote = highRiskRemote,
+                    firstInstallTimeMs = firstInstallTime
                 )
             )
 
@@ -229,7 +233,9 @@ object SystemScanner {
             safeLogFiles = logFiles,
             safeLogBytes = logBytes,
             auditedApps = audits.sortedWith(
-                compareByDescending<InstalledAppAuditItem> { it.isSuspectRogue }
+                compareByDescending<InstalledAppAuditItem> { it.isHighRiskRemote }
+                    .thenByDescending { it.isSuspectRogue }
+                    .thenByDescending { it.firstInstallTimeMs }
                     .thenByDescending { it.isCustomLocked }
                     .thenBy { it.isBuiltInStrict }
             ),

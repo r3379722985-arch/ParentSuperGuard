@@ -53,7 +53,7 @@ object ElderVoiceHelper {
                 releaseActiveTts()
                 if (!missingChineseWarned) {
                     missingChineseWarned = true
-                    GuardStore.postBanner("这台手机没有离线中文语音包，语音播报暂时用不了（可在系统设置→无障碍→文字转语音里安装）。")
+                    GuardStore.postBanner("这台手机没有离线中文语音包，语音播报暂时用不了（可在系统设置→无障碍→文字转语音里安装）。", clearCleanSummary = false)
                 }
                 return
             }
@@ -91,8 +91,8 @@ object ElderVoiceHelper {
                 val tts = TextToSpeech(appCtx) { status ->
                     // 先 post 到下一轮主线程，再读取 holder[0]，保证即使构造器内同步回调也能拿到有效实例
                     mainHandler.post {
-                        val self = holder[0]
-                        if (self != null) onTtsReady(status, self, message)
+                        val self = holder[0] ?: return@post
+                        onTtsReady(status, self, message)
                     }
                 }
                 holder[0] = tts

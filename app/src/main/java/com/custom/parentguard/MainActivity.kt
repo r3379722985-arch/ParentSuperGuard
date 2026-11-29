@@ -12,10 +12,13 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,19 +49,32 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
+enum class ExternalShortcutAction {
+    NONE,
+    QUICK_CLEAN,
+    RESTORE_VOLUME,
+    OPEN_FAMILY_CARD
+}
+
+data class ExternalActionRequest(
+    val action: ExternalShortcutAction = ExternalShortcutAction.NONE,
+    val timestampMs: Long = 0L
+)
+
 class MainActivity : ComponentActivity() {
-    private val externalCleanTrigger = MutableStateFlow(0L)
+    private val externalActionFlow = MutableStateFlow(ExternalActionRequest())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         GuardStore.ensureLoaded(this)
+        FlashlightController.ensureSyncedWithSystem(this)
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
         }
         setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
-                    ParentSuperGuardApp(externalCleanTrigger = externalCleanTrigger)
+                    ParentSuperGuardApp(externalActionFlow = externalActionFlow)
                 }
             }
         }
@@ -71,9 +87,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN, false) == true) {
-            intent.removeExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN)
-            externalCleanTrigger.value = System.currentTimeMillis()
+        if (intent == null) return
+        val act = intent.action
+        val triggerClean = intent.getBooleanExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN, false) ||
+            act == "com.custom.parentguard.ACTION_WIDGET_CLEAN"
+        when {
+            triggerClean -> {
+                intent.removeExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN)
+                intent.action = null
+                externalActionFlow.value = ExternalActionRequest(ExternalShortcutAction.QUICK_CLEAN, System.currentTimeMillis())
+            }
+            act == "com.custom.parentguard.ACTION_SHORTCUT_VOLUME" -> {
+                intent.action = null
+                externalActionFlow.value = ExternalActionRequest(ExternalShortcutAction.RESTORE_VOLUME, System.currentTimeMillis())
+            }
+            act == "com.custom.parentguard.ACTION_SHORTCUT_FAMILY_CARD" -> {
+                intent.action = null
+                externalActionFlow.value = ExternalActionRequest(ExternalShortcutAction.OPEN_FAMILY_CARD, System.currentTimeMillis())
+            }
         }
     }
 }
@@ -90,7 +121,7 @@ private fun hasExternalStorageAccess(context: Context): Boolean {
 }
 
 @Composable
-fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
+fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionRequest>) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -116,9 +147,19 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
     val restrictedConfirmed by GuardStore.restrictedConfirmed.collectAsState()
     val emergencyName by GuardStore.emergencyName.collectAsState()
     val emergencyPhone by GuardStore.emergencyPhone.collectAsState()
-    val widgetTriggerTs by externalCleanTrigger.collectAsState()
+    val homeAddress by GuardStore.homeAddress.collectAsState()
+    val wifiName by GuardStore.wifiName.collectAsState()
+    val wifiPassword by GuardStore.wifiPassword.collectAsState()
+    val torchOn by FlashlightController.isOn.collectAsState()
+    val externalAction by externalActionFlow.collectAsState()
 
     var snapshot by remember { mutableStateOf(GuardSnapshot()) }
+    var batteryHealth by remember { mutableStateOf(ElderRescueTools.readBatteryHealth(context)) }
+    var networkDiagReport by remember { mutableStateOf<NetworkDiagReport?>(null) }
+    var dndVolumeMessage by remember { mutableStateOf<String?>(null) }
+    var showFamilyBigCard by rememberSaveable { mutableStateOf(false) }
+    var showConfirmSecretEnterDialog by remember { mutableStateOf(false) }
+    var showConfirmRaiseFromSilentDialog by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var hasUsageLive by remember { mutableStateOf(SystemScanner.hasUsageStats(context)) }
     var hasFilesPerm by remember { mutableStateOf(hasExternalStorageAccess(context)) }
@@ -172,6 +213,16 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
         if (!cleanConnected) {
             delay(800L)
             cleanInSettings = CacheCleanAccessibilityService.isEnabledInSettings(context)
+        }
+    }
+
+    // P3-4：在子女管理页停留时每 30 秒轻量刷新一次电池电量与温度（粘性广播，零耗电）
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 1) {
+            while (true) {
+                batteryHealth = ElderRescueTools.readBatteryHealth(context)
+                delay(30_000L)
+            }
         }
     }
 
@@ -251,6 +302,7 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                 hasUsageLive = SystemScanner.hasUsageStats(context)
                 hasFilesPerm = hasExternalStorageAccess(context)
                 hasAdbSilent = SecureAccessibilityHelper.hasWriteSecureSettings(context)
+                batteryHealth = ElderRescueTools.readBatteryHealth(context)
                 cleanInSettings = CacheCleanAccessibilityService.isEnabledInSettings(context)
 
                 if (CacheCleanAccessibilityService.isServiceRunning() && !restrictedConfirmed) {
@@ -290,7 +342,14 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
     fun launchCleanOrPrompt() {
         if (!hasUsageLive) {
             if (hasAdminPin && !adminUnlocked) {
-                GuardStore.postBanner("首次使用还差一步设置，请把手机交给孩子在下方「子女设置」里帮点一下。")
+                GuardStore.postBanner(
+                    if (cfg.hideChildTabOnHome) {
+                        "首次使用还差一步设置，请把手机交给孩子：在顶部连点「手机安心清理」5 次进子女设置。"
+                    } else {
+                        "首次使用还差一步设置，请把手机交给孩子在下方「子女设置」里帮点一下。"
+                    },
+                    clearCleanSummary = true
+                )
             } else {
                 showPermissionCenter = true
             }
@@ -353,7 +412,7 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                 } else {
                     "手机现在很干净，不需要清理啦！"
                 }
-                GuardStore.postBanner(msg)
+                GuardStore.postBanner(msg, clearCleanSummary = (extFreed <= 0L))
                 refreshAll()
                 return@launch
             }
@@ -374,13 +433,47 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
         }
     }
 
-    LaunchedEffect(widgetTriggerTs) {
-        if (widgetTriggerTs > 0L) {
-            externalCleanTrigger.value = 0L
+    fun handleRestoreVolume(forceFromSilent: Boolean = false) {
+        if (!forceFromSilent && ElderRescueTools.isCurrentlySilentOrVibrateOrDnd(context)) {
+            showConfirmRaiseFromSilentDialog = true
+            return
+        }
+        val res = ElderRescueTools.restoreComfortableVolume(context)
+        if (res.blockedByDnd) {
+            dndVolumeMessage = res.message
+        } else {
+            GuardStore.postBanner(res.message, clearCleanSummary = true)
+        }
+    }
+
+    LaunchedEffect(externalAction.timestampMs) {
+        if (externalAction.timestampMs > 0L && externalAction.action != ExternalShortcutAction.NONE) {
+            val act = externalAction.action
+            externalActionFlow.value = ExternalActionRequest()
             selectedTab = 0
             if (hasAdminPin) adminUnlocked = false
-            if (!showPermissionCenter && !cleanState.running) {
-                launchCleanOrPrompt()
+            showUnlockDialog = false
+            when (act) {
+                ExternalShortcutAction.QUICK_CLEAN -> {
+                    val liveUsage = SystemScanner.hasUsageStats(context)
+                    hasUsageLive = liveUsage
+                    if (showPermissionCenter && liveUsage) {
+                        GuardStore.markOnboardingCompleted(context, true)
+                        showPermissionCenter = false
+                    }
+                    if (!showPermissionCenter && !cleanState.running) {
+                        launchCleanOrPrompt()
+                    }
+                }
+                ExternalShortcutAction.RESTORE_VOLUME -> {
+                    showPermissionCenter = false
+                    handleRestoreVolume()
+                }
+                ExternalShortcutAction.OPEN_FAMILY_CARD -> {
+                    showPermissionCenter = false
+                    showFamilyBigCard = true
+                }
+                ExternalShortcutAction.NONE -> Unit
             }
         }
     }
@@ -664,32 +757,140 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
         )
     }
 
+    networkDiagReport?.let { rep ->
+        NetworkDiagnosisDialog(
+            report = rep,
+            onDismiss = { networkDiagReport = null }
+        )
+    }
+
+    dndVolumeMessage?.let { msg ->
+        VolumeDndGuideDialog(
+            message = msg,
+            onDismiss = { dndVolumeMessage = null }
+        )
+    }
+
+    if (showFamilyBigCard) {
+        FamilyBigCardDialog(
+            emergencyName = emergencyName,
+            emergencyPhone = emergencyPhone,
+            homeAddress = homeAddress,
+            wifiName = wifiName,
+            wifiPassword = wifiPassword,
+            hideChildTabOnHome = cfg.hideChildTabOnHome,
+            onDismiss = { showFamilyBigCard = false }
+        )
+    }
+
+    if (showConfirmRaiseFromSilentDialog) {
+        AlertDialog(
+            onDismissRequest = { showConfirmRaiseFromSilentDialog = false },
+            title = { Text("确定要把声音调大吗？", fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "手机当前处于静音、振动或勿扰状态。如果您正在医院、银行或开会，请点「先不调」以免突然出声；如果只是误触静音听不见，点「确定调大」。",
+                    fontSize = 15.5.sp,
+                    color = Color(0xFF334155)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmRaiseFromSilentDialog = false
+                        handleRestoreVolume(forceFromSilent = true)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
+                ) {
+                    Text("确定调大", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmRaiseFromSilentDialog = false }) {
+                    Text("先不调", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    if (showConfirmSecretEnterDialog) {
+        AlertDialog(
+            onDismissRequest = { showConfirmSecretEnterDialog = false },
+            title = { Text("要进入「子女设置」吗？", fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "这里是给孩子调整手机保护规则的地方，长辈平时清理手机不需要进这里。如果刚才不小心连点了顶部标题，点「留在这里」即可。",
+                    fontSize = 15.5.sp,
+                    color = Color(0xFF334155)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmSecretEnterDialog = false
+                        selectedTab = 1
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D))
+                ) {
+                    Text("确认进入子女设置", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmSecretEnterDialog = false }) {
+                    Text("留在这里", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    fun enterChildModeWithLockCheck(fromSecretGesture: Boolean = false) {
+        if (hasAdminPin && !adminUnlocked) {
+            nowMs = System.currentTimeMillis()
+            showUnlockDialog = true
+        } else if (fromSecretGesture && cfg.hideChildTabOnHome) {
+            showConfirmSecretEnterDialog = true
+        } else {
+            selectedTab = 1
+        }
+    }
+
+    fun lockAndReturnToElderHome() {
+        GuardStore.postBanner(null, clearCleanSummary = false)
+        selectedTab = 0
+        if (hasAdminPin) adminUnlocked = false
+    }
+
+    // 在子女模式下按系统返回键/侧滑返回，自动锁上管理锁并回到长辈主页（不误退 App）
+    BackHandler(enabled = selectedTab == 1 && !showUnlockDialog) {
+        lockAndReturnToElderHome()
+    }
+
+    val hideBottomBar = cfg.hideChildTabOnHome
+
     Scaffold(
         containerColor = Color(0xFFF4F7FB),
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = {
-                        selectedTab = 0
-                        if (hasAdminPin) adminUnlocked = false
-                    },
-                    icon = { Text("🏠", fontSize = 20.sp) },
-                    label = { Text("一键清理", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = {
-                        if (hasAdminPin && !adminUnlocked) {
-                            nowMs = System.currentTimeMillis()
-                            showUnlockDialog = true
-                        } else {
-                            selectedTab = 1
-                        }
-                    },
-                    icon = { Text(if (hasAdminPin && !adminUnlocked) "🔒" else "🔧", fontSize = 18.sp) },
-                    label = { Text("子女设置", fontSize = 13.sp, fontWeight = FontWeight.Medium) }
-                )
+            if (!hideBottomBar) {
+                NavigationBar(containerColor = Color.White) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = {
+                            if (selectedTab == 1) {
+                                lockAndReturnToElderHome()
+                            } else {
+                                selectedTab = 0
+                            }
+                        },
+                        icon = { Text("🏠", fontSize = 20.sp) },
+                        label = { Text("一键清理", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { enterChildModeWithLockCheck() },
+                        icon = { Text(if (hasAdminPin && !adminUnlocked) "🔒" else "🔧", fontSize = 18.sp) },
+                        label = { Text("子女设置", fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -709,8 +910,18 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                     emergencyPhone = emergencyPhone,
                     hasUsageLive = hasUsageLive,
                     scanning = scanning,
+                    torchOn = torchOn,
                     onStartClean = { launchCleanOrPrompt() },
-                    onRefreshAfterCancel = { refreshAll() }
+                    onRefreshAfterCancel = { refreshAll() },
+                    onRestoreVolume = { handleRestoreVolume() },
+                    onCheckNetwork = { networkDiagReport = ElderRescueTools.diagnoseNetworkOffline(context) },
+                    hideChildTabOnHome = cfg.hideChildTabOnHome,
+                    onToggleTorch = {
+                        val (_, msg) = FlashlightController.toggle(context)
+                        GuardStore.postBanner(msg, clearCleanSummary = true)
+                    },
+                    onOpenFamilyCard = { showFamilyBigCard = true },
+                    onSecretEnterChildMode = { enterChildModeWithLockCheck(fromSecretGesture = true) }
                 )
             } else {
                 ChildToolsScreen(
@@ -723,13 +934,19 @@ fun ParentSuperGuardApp(externalCleanTrigger: MutableStateFlow<Long>) {
                     checklistDoneIds = checklistDoneIds,
                     notifHandledPkgs = notifHandledPkgs,
                     hasAdminPin = hasAdminPin,
+                    bannerMessage = bannerMessage,
                     lastRunDiagLine = lastRunDiagLine,
                     emergencyName = emergencyName,
                     emergencyPhone = emergencyPhone,
+                    homeAddress = homeAddress,
+                    wifiName = wifiName,
+                    wifiPassword = wifiPassword,
+                    batteryHealth = batteryHealth,
                     hasAdbSilent = hasAdbSilent,
                     scanning = scanning,
                     onOpenPermissionCenter = { showPermissionCenter = true },
-                    onRefresh = { refreshAll() }
+                    onRefresh = { refreshAll() },
+                    onLockAndReturnToElder = { lockAndReturnToElderHome() }
                 )
             }
         }
@@ -747,8 +964,15 @@ fun ElderHomeScreen(
     emergencyPhone: String,
     hasUsageLive: Boolean,
     scanning: Boolean,
+    torchOn: Boolean,
     onStartClean: () -> Unit,
-    onRefreshAfterCancel: () -> Unit
+    onRefreshAfterCancel: () -> Unit,
+    onRestoreVolume: () -> Unit,
+    onCheckNetwork: () -> Unit,
+    hideChildTabOnHome: Boolean,
+    onToggleTorch: () -> Unit,
+    onOpenFamilyCard: () -> Unit,
+    onSecretEnterChildMode: () -> Unit
 ) {
     val context = LocalContext.current
     var showWechatGuide by remember { mutableStateOf(false) }
@@ -781,12 +1005,41 @@ fun ElderHomeScreen(
                 .padding(22.dp)
         ) {
             Column {
+                var secretTapCount by remember { mutableStateOf(0) }
+                var lastSecretTapMs by remember { mutableStateOf(0L) }
+                LaunchedEffect(secretTapCount) {
+                    if (secretTapCount > 0) {
+                        delay(2500L)
+                        secretTapCount = 0
+                    }
+                }
                 Text(
                     text = "手机安心清理",
                     fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = Color.White,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        val now = System.currentTimeMillis()
+                        val next = if (now - lastSecretTapMs <= 2500L) secretTapCount + 1 else 1
+                        lastSecretTapMs = now
+                        if (next >= 5) {
+                            secretTapCount = 0
+                            onSecretEnterChildMode()
+                        } else {
+                            secretTapCount = next
+                        }
+                    }
                 )
+                if (hideChildTabOnHome && secretTapCount in 3..4) {
+                    Text(
+                        text = "再连点 ${5 - secretTapCount} 次进入子女设置",
+                        fontSize = 12.sp,
+                        color = Color(0xFFDCFCE7)
+                    )
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = storageHeadline,
@@ -967,7 +1220,18 @@ fun ElderHomeScreen(
             )
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
+
+        // v8.0 长辈手机救急百宝箱（恢复大音量 / 断网查原因 / 手电筒 / 家庭大字卡）
+        ElderRescueToolboxCard(
+            torchOn = torchOn,
+            onRestoreVolume = onRestoreVolume,
+            onCheckNetwork = onCheckNetwork,
+            onToggleTorch = onToggleTorch,
+            onOpenFamilyCard = onOpenFamilyCard
+        )
+
+        Spacer(Modifier.height(14.dp))
 
         Card(
             modifier = Modifier.fillMaxWidth(),

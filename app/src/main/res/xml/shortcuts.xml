@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_clean"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_clean"
+        android:shortcutShortLabel="@string/shortcut_clean_short"
+        android:shortcutLongLabel="@string/shortcut_clean_long">
+        <intent
+            android:action="com.custom.parentguard.ACTION_WIDGET_CLEAN"
+            android:targetPackage="com.custom.parentguard"
+            android:targetClass="com.custom.parentguard.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="restore_volume"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_volume"
+        android:shortcutShortLabel="@string/shortcut_volume_short"
+        android:shortcutLongLabel="@string/shortcut_volume_long">
+        <intent
+            android:action="com.custom.parentguard.ACTION_SHORTCUT_VOLUME"
+            android:targetPackage="com.custom.parentguard"
+            android:targetClass="com.custom.parentguard.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="family_card"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_card"
+        android:shortcutShortLabel="@string/shortcut_card_short"
+        android:shortcutLongLabel="@string/shortcut_card_long">
+        <intent
+            android:action="com.custom.parentguard.ACTION_SHORTCUT_FAMILY_CARD"
+            android:targetPackage="com.custom.parentguard"
+            android:targetClass="com.custom.parentguard.MainActivity" />
+    </shortcut>
+</shortcuts>

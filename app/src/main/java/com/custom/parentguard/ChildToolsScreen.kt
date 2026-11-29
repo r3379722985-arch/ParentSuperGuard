@@ -20,16 +20,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -37,6 +40,9 @@ import java.util.Date
 import java.util.Locale
 
 private const val APK_VISIBLE_LIMIT = 15
+private const val MEDIA_VISIBLE_LIMIT = 15
+private const val AUDIT_VISIBLE_LIMIT = 15
+private const val RECENT_VISIBLE_LIMIT = 15
 
 /**
  * 「子女管理与防坑中心」页面（v6.2）：
@@ -56,13 +62,19 @@ fun ChildToolsScreen(
     checklistDoneIds: Set<String>,
     notifHandledPkgs: Set<String>,
     hasAdminPin: Boolean,
+    bannerMessage: String?,
     lastRunDiagLine: String?,
     emergencyName: String,
     emergencyPhone: String,
+    homeAddress: String,
+    wifiName: String,
+    wifiPassword: String,
+    batteryHealth: BatteryHealthInfo,
     hasAdbSilent: Boolean,
     scanning: Boolean,
     onOpenPermissionCenter: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onLockAndReturnToElder: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -74,7 +86,14 @@ fun ChildToolsScreen(
     var expandAllOtherNotifs by remember { mutableStateOf(false) }
     var showHighCacheList by remember { mutableStateOf(false) }
     var expandAllHighCache by remember { mutableStateOf(false) }
-    var showAppAudit by remember { mutableStateOf(false) }
+    var showAppAudit by remember { mutableStateOf(true) }
+    var appAuditQuery by remember { mutableStateOf("") }
+    var expandAllAudit by remember { mutableStateOf(false) }
+    // 0 = 体检权限, 1 = 反诈排查, 2 = 空间清理, 3 = 设置与锁
+    var childSection by rememberSaveable { mutableStateOf(0) }
+    var showHideTabConfirmDialog by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(childSection) { scrollState.scrollTo(0) }
 
     var showPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
@@ -266,12 +285,200 @@ fun ChildToolsScreen(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
+    if (showHideTabConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showHideTabConfirmDialog = false },
+            title = { Text("开启「纯净隐身入口」？", fontWeight = FontWeight.Bold) },
+            text = {
+                val baseHint = "开启后，长辈主页底部的「子女设置」按钮会完全隐藏，父母点不到任何复杂设置。\n\n" +
+                    "以后您想进入子女模式，只需在长辈主页顶部【连续点击标题「手机安心清理」5 次】即可进入！"
+                val pinWarning = if (!hasAdminPin) {
+                    "\n\n⚠️ 提示：您尚未设置 4 位管理锁，强烈建议同时设锁，避免家长误连点 5 次进入后台。"
+                } else ""
+                Text(
+                    text = baseHint + pinWarning,
+                    fontSize = 14.5.sp,
+                    color = Color(0xFF334155)
+                )
+            },
+            confirmButton = {
+                if (!hasAdminPin) {
+                    Button(
+                        onClick = {
+                            showHideTabConfirmDialog = false
+                            showPinDialog = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D))
+                    ) {
+                        Text("先设锁再开启", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            showHideTabConfirmDialog = false
+                            GuardStore.saveConfig(context, GuardStore.config.value.copy(hideChildTabOnHome = true))
+                            GuardStore.postBanner("已开启隐身入口！记住：在长辈主页顶部连点「手机安心清理」5 次即可回来。")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D))
+                    ) {
+                        Text("记住啦，开启隐身", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (!hasAdminPin) {
+                        TextButton(
+                            onClick = {
+                                showHideTabConfirmDialog = false
+                                GuardStore.saveConfig(context, GuardStore.config.value.copy(hideChildTabOnHome = true))
+                                GuardStore.postBanner("已开启隐身入口（无密码，5连点将弹确认框）；连点首页标题 5 次即可回来。")
+                            }
+                        ) {
+                            Text("暂不设锁", color = Color(0xFF475569))
+                        }
+                    }
+                    TextButton(onClick = { showHideTabConfirmDialog = false }) { Text("取消") }
+                }
+            }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // P1-1 修复：子女管理页专属顶部操作提示条（复制命令、删除大文件/APK、导入备份、发测试通知立刻可见）
+        if (!bannerMessage.isNullOrBlank()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFDCFCE7))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = bannerMessage,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF14532D)
+                    )
+                    TextButton(onClick = { GuardStore.postBanner(null, clearCleanSummary = false) }) {
+                        Text("知道了", fontSize = 13.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // 子女模式顶部专属导航栏（一键锁上交还长辈）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("🔧 子女管理中心", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                val riskSummary = when {
+                    snapshot.highRiskRemoteCount > 0 -> "⚠️ 检测到 ${snapshot.highRiskRemoteCount} 个远控/屏幕共享软件，请进「反诈排查」核对"
+                    snapshot.suspectRogueCount > 0 -> "发现 ${snapshot.suspectRogueCount} 个疑似流氓马甲软件"
+                    else -> "配完点右侧锁上交还家长，长辈主页保持极简"
+                }
+                Text(
+                    text = riskSummary,
+                    fontSize = 12.sp,
+                    color = if (snapshot.highRiskRemoteCount > 0 || snapshot.suspectRogueCount > 0) Color(0xFFDC2626) else Color(0xFF64748B),
+                    fontWeight = if (snapshot.highRiskRemoteCount > 0) FontWeight.Bold else FontWeight.Normal
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onLockAndReturnToElder,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(if (hasAdminPin) "🔒 锁上交还" else "🏠 回长辈页", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+
+        // 4 分区紧凑切换栏（上下双行图标+文字，抗窄屏与长辈 1.3x 系统大字体不截断）
+        val antiScamAlertCount = snapshot.antiScamAlertCount
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val tabs = listOf(
+                Triple(0, "🩺", "体检权限"),
+                Triple(1, "🛡️", if (antiScamAlertCount > 0) "反诈($antiScamAlertCount)" else "反诈排查"),
+                Triple(2, "🧹", "空间清理"),
+                Triple(3, "⚙️", "设置与锁")
+            )
+            tabs.forEach { (idx, emoji, label) ->
+                val active = childSection == idx
+                val hasAlert = idx == 1 && antiScamAlertCount > 0
+                Button(
+                    onClick = { childSection = idx },
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = when {
+                            active && hasAlert -> Color(0xFFDC2626)
+                            active -> Color(0xFF15803D)
+                            hasAlert -> Color(0xFFFEE2E2)
+                            else -> Color.White
+                        }
+                    ),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = emoji, fontSize = 15.sp)
+                        Text(
+                            text = label,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            color = when {
+                                active -> Color.White
+                                hasAlert -> Color(0xFFDC2626)
+                                else -> Color(0xFF334155)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+        when (childSection) {
+            0 -> {
+        // ==================== 分区 0：体检权限与快速配机 ====================
+        DeviceHealthOverviewCard(
+            rom = rom,
+            snapshot = snapshot,
+            batteryHealth = batteryHealth,
+            permSnapshot = permSnapshot,
+            hasAdbSilent = hasAdbSilent,
+            scanning = scanning,
+            onRefresh = onRefresh,
+            onJumpToAntiScam = { childSection = 1 }
+        )
+
+        Spacer(Modifier.height(14.dp))
+
         // 1. 统一权限配置中心入口卡片
         Card(
             modifier = Modifier
@@ -307,6 +514,10 @@ fun ChildToolsScreen(
                 }
             }
         }
+
+        Spacer(Modifier.height(14.dp))
+
+        SilentCleanAndWidgetCard(context = context, hasAdbSilent = hasAdbSilent)
 
         Spacer(Modifier.height(14.dp))
 
@@ -396,6 +607,141 @@ fun ChildToolsScreen(
                             }
                         }
                     )
+                }
+            }
+        }
+            }
+
+            1 -> {
+        // ==================== 分区 1：反诈与软件排查 ====================
+        RemoteScamAuditCard(
+            remoteApps = snapshot.highRiskRemoteApps,
+            onRefresh = onRefresh
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        RecentInstallRadarCard(
+            recentApps = snapshot.recentInstalledApps,
+            onRefresh = onRefresh
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        // 可搜索的已装软件排查卡片
+        val auditDateFmt = remember { SimpleDateFormat("MM-dd", Locale.CHINA) }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("已装软件排查（共 ${snapshot.auditedApps.size} 个 · 疑似流氓 ${snapshot.suspectRogueCount} 个）", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                        Text("支持按名称搜索，可核对银行保护、标记子女自用或卸载流氓马甲", fontSize = 12.5.sp, color = Color(0xFF64748B))
+                    }
+                    TextButton(onClick = { showAppAudit = !showAppAudit }) {
+                        Text(if (showAppAudit) "收起" else "展开", fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (showAppAudit) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = appAuditQuery,
+                        onValueChange = { if (it.length <= 32) appAuditQuery = it },
+                        label = { Text("搜索软件名或包名（如：会议 / 清理 / 银行）") },
+                        trailingIcon = if (appAuditQuery.isNotEmpty()) {
+                            {
+                                TextButton(onClick = { appAuditQuery = "" }) {
+                                    Text("清空", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val q = appAuditQuery.trim().lowercase()
+                    val filteredApps = remember(snapshot.auditedApps, q) {
+                        if (q.isEmpty()) snapshot.auditedApps
+                        else snapshot.auditedApps.filter {
+                            it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+                        }
+                    }
+                    if (filteredApps.isEmpty()) {
+                        Text("没有匹配「$appAuditQuery」的已装软件。", fontSize = 13.5.sp, color = Color(0xFF64748B))
+                    } else {
+                        val visibleAudits = if (expandAllAudit || q.isNotEmpty()) filteredApps else filteredApps.take(AUDIT_VISIBLE_LIMIT)
+                        visibleAudits.forEach { app ->
+                            val dateTag = if (app.firstInstallTimeMs > 0L) " · 装于 ${auditDateFmt.format(Date(app.firstInstallTimeMs))}" else ""
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(app.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                    Text(
+                                        text = when {
+                                            app.isHighRiskRemote -> "⚠️ 高危远控/屏幕共享（非子女亲装请卸载）$dateTag"
+                                            app.isBuiltInStrict -> "铁壁保护（微信/银行/反诈/相册）$dateTag"
+                                            app.isCustomLocked -> "已手动加保护（不自动清理）$dateTag"
+                                            app.isTrustedRegular -> "正规常用软件（安全，可清缓存）$dateTag"
+                                            app.isSuspectRogue -> "疑似流氓清理/领红包马甲（建议卸载）$dateTag"
+                                            else -> "普通第三方软件$dateTag"
+                                        },
+                                        fontSize = 12.5.sp,
+                                        color = when {
+                                            app.isHighRiskRemote || app.isSuspectRogue -> Color(0xFFDC2626)
+                                            app.isStrictProtected || app.isTrustedRegular -> Color(0xFF15803D)
+                                            else -> Color(0xFF475569)
+                                        },
+                                        fontWeight = if (app.isHighRiskRemote) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                                if (app.isCustomLocked) {
+                                    TextButton(
+                                        onClick = {
+                                            GuardStore.toggleCustomProtected(context, app.packageName)
+                                            GuardStore.postBanner("已将「${app.appName}」移出个人保护名单。")
+                                            onRefresh()
+                                        }
+                                    ) {
+                                        Text("解除保护", fontSize = 13.sp, color = Color(0xFF2563EB))
+                                    }
+                                } else if (!app.isBuiltInStrict && !app.isTrustedRegular) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_DELETE).apply {
+                                                    data = Uri.parse("package:${app.packageName}")
+                                                })
+                                            } catch (_: Exception) {}
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("卸载", fontSize = 13.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = Color(0xFFF1F5F9))
+                        }
+                        if (q.isEmpty() && filteredApps.size > AUDIT_VISIBLE_LIMIT) {
+                            TextButton(
+                                onClick = { expandAllAudit = !expandAllAudit },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (expandAllAudit) "收起已装软件列表" else "展开全部已装软件（共 ${filteredApps.size} 个）",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -497,6 +843,177 @@ fun ChildToolsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (blockLogs.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("最近拦截记录（已持久化保存）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Spacer(Modifier.height(6.dp))
+                    blockLogs.forEach { item ->
+                        Text("• $item", fontSize = 14.sp, color = Color(0xFF334155), modifier = Modifier.padding(vertical = 2.dp))
+                    }
+                }
+            }
+        }
+            }
+
+            2 -> {
+        // ==================== 分区 2：深度空间清理 ====================
+        // 5. 高缓存软件手动去清理 + 一键加保护
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("高缓存软件排行（手动清理 / 加保护）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                        Text("不想清理某个软件可点「加保护」锁进个人白名单", fontSize = 13.sp, color = Color(0xFF64748B))
+                    }
+                    TextButton(onClick = { showHighCacheList = !showHighCacheList }) {
+                        Text(if (showHighCacheList) "收起" else "查看(${snapshot.cacheCandidates.size})", fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (showHighCacheList) {
+                    Spacer(Modifier.height(8.dp))
+                    if (!snapshot.hasUsagePermission) {
+                        Text("请先在「体检权限 → 一站式权限配置中心」开启使用情况权限。", fontSize = 14.sp, color = Color(0xFF9A3412))
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = onOpenPermissionCenter, shape = RoundedCornerShape(10.dp)) {
+                            Text("去开启权限", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                        }
+                    } else if (snapshot.cacheCandidates.isEmpty()) {
+                        Text(
+                            text = if (scanning) "扫描中..." else "目前非常干净，没有大于 5MB 缓存的软件！",
+                            fontSize = 14.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        val visibleCaches = if (expandAllHighCache) snapshot.cacheCandidates else snapshot.cacheCandidates.take(15)
+                        visibleCaches.forEach { app ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(app.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                    Text(
+                                        text = "缓存约 ${SystemScanner.formatBytes(app.cacheBytes)}",
+                                        fontSize = 13.sp, color = Color(0xFFEA580C), fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        GuardStore.toggleCustomProtected(context, app.packageName)
+                                        GuardStore.postBanner("已将「${app.appName}」加入个人保护名单。")
+                                        onRefresh()
+                                    }
+                                ) {
+                                    Text("加保护", fontSize = 13.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = {
+                                        try {
+                                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                data = Uri.parse("package:${app.packageName}")
+                                            })
+                                        } catch (_: Exception) {}
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                                ) {
+                                    Text("去清理", fontSize = 13.5.sp, color = Color.White)
+                                }
+                            }
+                            HorizontalDivider(color = Color(0xFFF1F5F9))
+                        }
+                        if (snapshot.cacheCandidates.size > 15) {
+                            TextButton(
+                                onClick = { expandAllHighCache = !expandAllHighCache },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (expandAllHighCache) "收起列表" else "展开全部（共 ${snapshot.cacheCandidates.size} 个）",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        ApkResidueCleanerCard(onRefresh = onRefresh)
+
+        Spacer(Modifier.height(14.dp))
+
+        LargeMediaCleanerCard(onRefresh = onRefresh)
+            }
+
+            else -> {
+        // ==================== 分区 3：设置、隐身锁、大字卡与诊断 ====================
+        // 隐身入口模式（防长辈误触子女设置）
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                GuardRow(
+                    "🙈 隐藏主页底部「子女设置」入口（纯净防误触）",
+                    if (cfg.hideChildTabOnHome) "已开启：长辈主页隐藏底部栏；以后在主页顶部连点标题「手机安心清理」5 次即可重新进入！"
+                    else "开启后长辈主页只留清理与救急按钮，彻底防止父母误点进管理后台",
+                    cfg.hideChildTabOnHome
+                ) { wantHide ->
+                    if (wantHide) {
+                        showHideTabConfirmDialog = true
+                    } else {
+                        GuardStore.saveConfig(context, GuardStore.config.value.copy(hideChildTabOnHome = false))
+                        GuardStore.postBanner("已恢复主页底部的「子女设置」入口按钮。")
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // 7. 可选 4 位子女管理锁 + 拦截日志
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text("子女管理锁（4位密码，支持锁屏找回）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text(
+                        text = if (hasAdminPin) "已开启：切回主页自动上锁；忘记密码可用手机锁屏密码或恢复码找回。" else "未开启：可设 4 位密码防家长手滑误改设置。",
+                        fontSize = 13.sp,
+                        color = Color(0xFF475569)
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showPinDialog = true },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(if (hasAdminPin) "修改/关闭" else "设置锁", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -651,227 +1168,6 @@ fun ChildToolsScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // 5. 高缓存软件手动去清理 + 一键加保护
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("高缓存软件排行（手动清理 / 加保护）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                        Text("不想清理某个软件可点「加保护」锁进个人白名单", fontSize = 13.sp, color = Color(0xFF64748B))
-                    }
-                    TextButton(onClick = { showHighCacheList = !showHighCacheList }) {
-                        Text(if (showHighCacheList) "收起" else "查看(${snapshot.cacheCandidates.size})", fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (showHighCacheList) {
-                    Spacer(Modifier.height(8.dp))
-                    if (!snapshot.hasUsagePermission) {
-                        Text("请先在顶部「一站式权限配置中心」开启使用情况权限。", fontSize = 14.sp, color = Color(0xFF9A3412))
-                    } else if (snapshot.cacheCandidates.isEmpty()) {
-                        Text(
-                            text = if (scanning) "扫描中..." else "目前非常干净，没有大于 5MB 缓存的软件！",
-                            fontSize = 14.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.SemiBold
-                        )
-                    } else {
-                        val visibleCaches = if (expandAllHighCache) snapshot.cacheCandidates else snapshot.cacheCandidates.take(15)
-                        visibleCaches.forEach { app ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(app.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                                    Text(
-                                        text = "缓存约 ${SystemScanner.formatBytes(app.cacheBytes)}",
-                                        fontSize = 13.sp, color = Color(0xFFEA580C), fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                TextButton(
-                                    onClick = {
-                                        GuardStore.toggleCustomProtected(context, app.packageName)
-                                        GuardStore.postBanner("已将「${app.appName}」加入个人保护名单。")
-                                        onRefresh()
-                                    }
-                                ) {
-                                    Text("加保护", fontSize = 13.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
-                                }
-                                Button(
-                                    onClick = {
-                                        try {
-                                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                data = Uri.parse("package:${app.packageName}")
-                                            })
-                                        } catch (_: Exception) {}
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                                ) {
-                                    Text("去清理", fontSize = 13.5.sp, color = Color.White)
-                                }
-                            }
-                            HorizontalDivider(color = Color(0xFFF1F5F9))
-                        }
-                        if (snapshot.cacheCandidates.size > 15) {
-                            TextButton(
-                                onClick = { expandAllHighCache = !expandAllHighCache },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = if (expandAllHighCache) "收起列表" else "展开全部（共 ${snapshot.cacheCandidates.size} 个）",
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // 6. 已装软件排查与流氓卸载
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("已装软件排查（疑似流氓 ${snapshot.suspectRogueCount} 个）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                        Text("可核对银行保护状态、解除个人保护或卸载流氓马甲", fontSize = 13.sp, color = Color(0xFF64748B))
-                    }
-                    TextButton(onClick = { showAppAudit = !showAppAudit }) {
-                        Text(if (showAppAudit) "收起" else "排查", fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (showAppAudit) {
-                    Spacer(Modifier.height(8.dp))
-                    snapshot.auditedApps.forEach { app ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(app.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                                Text(
-                                    text = when {
-                                        app.isBuiltInStrict -> "铁壁保护（微信/银行/反诈/相册）"
-                                        app.isCustomLocked -> "已手动加保护（不自动清理）"
-                                        app.isTrustedRegular -> "正规常用软件（安全，可清缓存）"
-                                        app.isSuspectRogue -> "疑似流氓清理/领红包马甲（建议卸载）"
-                                        else -> "普通第三方软件"
-                                    },
-                                    fontSize = 13.sp,
-                                    color = when {
-                                        app.isSuspectRogue -> Color(0xFFDC2626)
-                                        app.isStrictProtected || app.isTrustedRegular -> Color(0xFF15803D)
-                                        else -> Color(0xFF475569)
-                                    }
-                                )
-                            }
-                            if (app.isCustomLocked) {
-                                TextButton(
-                                    onClick = {
-                                        GuardStore.toggleCustomProtected(context, app.packageName)
-                                        GuardStore.postBanner("已将「${app.appName}」移出个人保护名单。")
-                                        onRefresh()
-                                    }
-                                ) {
-                                    Text("解除保护", fontSize = 13.sp, color = Color(0xFF2563EB))
-                                }
-                            } else if (!app.isBuiltInStrict && !app.isTrustedRegular) {
-                                OutlinedButton(
-                                    onClick = {
-                                        try {
-                                            context.startActivity(Intent(Intent.ACTION_DELETE).apply {
-                                                data = Uri.parse("package:${app.packageName}")
-                                            })
-                                        } catch (_: Exception) {}
-                                    },
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text("卸载", fontSize = 13.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = Color(0xFFF1F5F9))
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // 7. 可选 4 位子女管理锁 + 拦截日志
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text("子女管理锁（4位密码，支持锁屏找回）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                    Text(
-                        text = if (hasAdminPin) "已开启：切回主页自动上锁；忘记密码可用手机锁屏密码或恢复码找回。" else "未开启：可设 4 位密码防家长手滑误改设置。",
-                        fontSize = 13.sp,
-                        color = Color(0xFF475569)
-                    )
-                }
-                OutlinedButton(
-                    onClick = { showPinDialog = true },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(if (hasAdminPin) "修改/关闭" else "设置锁", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        if (blockLogs.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("最近拦截记录（已持久化保存）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                    Spacer(Modifier.height(6.dp))
-                    blockLogs.forEach { item ->
-                        Text("• $item", fontSize = 14.sp, color = Color(0xFF334155), modifier = Modifier.padding(vertical = 2.dp))
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // 7B. ADB 一次性授权无感自动开关无障碍 + 桌面一键清理小组件
-        SilentCleanAndWidgetCard(context = context, hasAdbSilent = hasAdbSilent)
-
-        Spacer(Modifier.height(14.dp))
-
-        // 7C. 残留 .apk 安装包专项清理
-        ApkResidueCleanerCard(onRefresh = onRefresh)
-
-        Spacer(Modifier.height(14.dp))
-
-        // 7D. 紧急联系孩子号码设置
         EmergencyContactCard(
             currentName = emergencyName,
             currentPhone = emergencyPhone
@@ -879,20 +1175,28 @@ fun ChildToolsScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // 7E. 个人白名单与配置 JSON 导入导出
+        FamilyInfoEditorCard(
+            currentAddress = homeAddress,
+            currentWifiName = wifiName,
+            currentWifiPassword = wifiPassword
+        )
+
+        Spacer(Modifier.height(14.dp))
+
         WhitelistBackupCard(onRefresh = onRefresh)
 
         Spacer(Modifier.height(14.dp))
 
-        // 8. P0-0 & P2-4 独立隔离的离线诊断日志卡（折叠时不订阅 StateFlow，清理过程零整页重组）
         DiagLogCard(cfg = cfg, lastRunDiagLine = lastRunDiagLine)
 
         Spacer(Modifier.height(14.dp))
 
-        // 9. 版本与关于（一键复制版本信息，方便对版本与反馈 ROM 适配）
         VersionInfoCard(rom = rom)
+            }
+        }
 
         Spacer(Modifier.height(24.dp))
+        }
     }
 }
 
@@ -1120,9 +1424,9 @@ private fun VersionInfoCard(rom: RomFamily) {
         try {
             val pi = context.packageManager.getPackageInfo(context.packageName, 0)
             val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
-            Pair(pi.versionName ?: "7.5.1", code)
+            Pair(pi.versionName ?: "8.1.3", code)
         } catch (_: Exception) {
-            Pair("7.5.1", 0L)
+            Pair("8.1.3", 0L)
         }
     }
     val summaryText = "安心超级卫士 v$verName (code=$verCode) · ${rom.displayName} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
@@ -1242,6 +1546,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var scanningApks by remember { mutableStateOf(false) }
+    var deletingApks by remember { mutableStateOf(false) }
     var apkList by remember { mutableStateOf<List<ApkResidueItem>>(emptyList()) }
     var expandAllApks by remember { mutableStateOf(false) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -1297,11 +1602,18 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
             },
             confirmButton = {
                 Button(
+                    enabled = !deletingApks,
                     onClick = {
+                        if (deletingApks) return@Button
                         showConfirmDelete = false
+                        deletingApks = true
                         val toDelete = selectedPaths
                         scope.launch {
-                            val (cnt, freed) = ApkResidueScanner.deleteSelectedApks(context, toDelete)
+                            val (cnt, freed) = try {
+                                ApkResidueScanner.deleteSelectedApks(context, toDelete)
+                            } finally {
+                                deletingApks = false
+                            }
                             GuardStore.postBanner("已清理 $cnt 个残留安装包，释放空间 ${SystemScanner.formatBytes(freed)}。")
                             scanNow()
                             onRefresh()
@@ -1510,7 +1822,14 @@ private fun EmergencyContactCard(
                     color = Color(0xFF475569)
                 )
             }
-            OutlinedButton(onClick = { showDialog = true }, shape = RoundedCornerShape(10.dp)) {
+            OutlinedButton(
+                onClick = {
+                    nameInput = currentName
+                    phoneInput = currentPhone
+                    showDialog = true
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
                 Text(if (currentPhone.isNotBlank()) "修改" else "设置", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -1602,6 +1921,728 @@ private fun WhitelistBackupCard(onRefresh: () -> Unit) {
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("粘贴导入", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun DeviceHealthOverviewCard(
+    rom: RomFamily,
+    snapshot: GuardSnapshot,
+    batteryHealth: BatteryHealthInfo,
+    permSnapshot: PermissionSnapshot,
+    hasAdbSilent: Boolean,
+    scanning: Boolean,
+    onRefresh: () -> Unit,
+    onJumpToAntiScam: () -> Unit
+) {
+    val context = LocalContext.current
+    val freeRatioPct = if (snapshot.totalStorageBytes > 0L) {
+        ((snapshot.availStorageBytes.toDouble() / snapshot.totalStorageBytes.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+    } else 0
+    val tempStr = batteryHealth.tempCelsius?.let { String.format(Locale.CHINA, "%.1f℃", it) } ?: "--"
+    val chargeTag = if (batteryHealth.isCharging) "充电中" else "未充电"
+    val hasRisk = snapshot.highRiskRemoteCount > 0 || snapshot.suspectRogueCount > 0
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4))
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("🩺 手机健康体检总览", fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF14532D))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            val ts = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date())
+                            val report = buildString {
+                                appendLine("【安心超级卫士 v8.1.3 家庭巡检体检单】")
+                                appendLine("巡检时间：$ts")
+                                appendLine("设备机型：${Build.MANUFACTURER} ${Build.MODEL}（${rom.displayName} · Android ${Build.VERSION.RELEASE}）")
+                                appendLine("剩余存储：${SystemScanner.formatBytes(snapshot.availStorageBytes)} ($freeRatioPct%)｜可清缓存：${SystemScanner.formatBytes(snapshot.totalCleanableBytes)}")
+                                appendLine("电池健康：${batteryHealth.levelPercent}% · $tempStr（健康${batteryHealth.healthLabel} · ${batteryHealth.tempLabel} · $chargeTag）")
+                                appendLine("权限状态：${if (hasAdbSilent) "ADB无感已激活" else "手动开关模式"}｜核心权限 ${permSnapshot.readyCount}/4")
+                                append("反诈排查：高危远控/共享 ${snapshot.highRiskRemoteCount} 个｜疑似流氓 ${snapshot.suspectRogueCount} 个｜近7天新装 ${snapshot.recentInstalledApps.size} 个")
+                            }
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("PSGHealthReport", report))
+                            GuardStore.postBanner("已复制「家庭巡检体检单」到剪贴板，可直接粘贴留档或发给家人。")
+                        }
+                    ) {
+                        Text("复制体检单", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                    }
+                    TextButton(enabled = !scanning, onClick = onRefresh) {
+                        Text(if (scanning) "体检中" else "刷新", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HealthMetricTile(
+                    title = "剩余存储",
+                    value = if (snapshot.totalStorageBytes > 0L) "${SystemScanner.formatBytes(snapshot.availStorageBytes)} ($freeRatioPct%)" else "--",
+                    sub = if (snapshot.totalCleanableBytes > 0L) "可清 ${SystemScanner.formatBytes(snapshot.totalCleanableBytes)}" else "缓存很干净",
+                    modifier = Modifier.weight(1f)
+                )
+                HealthMetricTile(
+                    title = "电池与温度",
+                    value = "${batteryHealth.levelPercent}% · $tempStr",
+                    sub = "健康${batteryHealth.healthLabel} · ${batteryHealth.tempLabel} ($chargeTag)",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HealthMetricTile(
+                    title = "清理与权限",
+                    value = if (hasAdbSilent) "无感已激活" else "权限 ${permSnapshot.readyCount}/4",
+                    sub = if (hasAdbSilent) "点一下自动开关无障碍" else "按需开启清缓存开关",
+                    modifier = Modifier.weight(1f)
+                )
+                HealthMetricTile(
+                    title = "反诈安全巡检",
+                    value = when {
+                        snapshot.highRiskRemoteCount > 0 -> "远控风险 ${snapshot.highRiskRemoteCount} 个"
+                        snapshot.suspectRogueCount > 0 -> "疑似流氓 ${snapshot.suspectRogueCount} 个"
+                        else -> "未发现异常"
+                    },
+                    sub = if (hasRisk) "点此立刻排查 ›" else "近7天新装 ${snapshot.recentInstalledApps.size} 个",
+                    valueColor = if (hasRisk) Color(0xFFDC2626) else Color(0xFF0F172A),
+                    subColor = if (hasRisk) Color(0xFFDC2626) else Color(0xFF15803D),
+                    modifier = Modifier.weight(1f).clickable { onJumpToAntiScam() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthMetricTile(
+    title: String,
+    value: String,
+    sub: String,
+    valueColor: Color = Color(0xFF0F172A),
+    subColor: Color = Color(0xFF15803D),
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Text(title, fontSize = 12.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(value, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = valueColor)
+            Spacer(Modifier.height(2.dp))
+            Text(sub, fontSize = 11.5.sp, color = subColor)
+        }
+    }
+}
+
+@Composable
+private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var expanded by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(CleanMediaCategory.LARGE_VIDEO) }
+    var scanningMedia by remember { mutableStateOf(false) }
+    var deletingMedia by remember { mutableStateOf(false) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+    var videoScanned by remember { mutableStateOf(false) }
+    var screenshotScanned by remember { mutableStateOf(false) }
+    var videoList by remember { mutableStateOf<List<CleanMediaItem>>(emptyList()) }
+    var screenshotList by remember { mutableStateOf<List<CleanMediaItem>>(emptyList()) }
+    var expandAll by remember { mutableStateOf(false) }
+    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showConfirmDelete by remember { mutableStateOf(false) }
+
+    val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA) }
+    val currentList = if (activeTab == CleanMediaCategory.LARGE_VIDEO) videoList else screenshotList
+
+    fun scanActiveTab(targetTab: CleanMediaCategory = activeTab) {
+        scanJob?.cancel()
+        scanningMedia = true
+        var currentJob: Job? = null
+        currentJob = scope.launch {
+            val found = try {
+                if (targetTab == CleanMediaCategory.LARGE_VIDEO) {
+                    LargeMediaCleaner.scanLargeVideos()
+                } else {
+                    LargeMediaCleaner.scanScreenshots()
+                }
+            } finally {
+                // P2-3 修复：严格按协程实例身份判断，绝不被旧任务的 finally 覆盖成假空态
+                if (scanJob === currentJob) {
+                    scanningMedia = false
+                }
+            }
+            if (targetTab == CleanMediaCategory.LARGE_VIDEO) {
+                videoList = found
+                videoScanned = true
+            } else {
+                screenshotList = found
+                screenshotScanned = true
+            }
+            if (scanJob === currentJob && activeTab == targetTab) {
+                selectedPaths = emptySet()
+                expandAll = false
+            }
+        }
+        scanJob = currentJob
+    }
+
+    if (showConfirmDelete) {
+        val selectedItems = currentList
+            .filter { it.absolutePath in selectedPaths }
+            .sortedByDescending { it.lastModifiedMs }
+        val selectedTotalBytes = selectedItems.sumOf { it.sizeBytes }
+        val previewNames = selectedItems.take(10).joinToString("\n") { "• ${it.fileName} (${SystemScanner.formatBytes(it.sizeBytes)})" }
+        val moreSuffix = if (selectedItems.size > 10) "\n…等共 ${selectedItems.size} 个文件" else ""
+        val newestDate = selectedItems.firstOrNull()?.lastModifiedMs?.takeIf { it > 0L }?.let { dateFormatter.format(Date(it)) }
+        val oldestDate = selectedItems.lastOrNull()?.lastModifiedMs?.takeIf { it > 0L }?.let { dateFormatter.format(Date(it)) }
+        val dateRangeLine = if (newestDate != null && oldestDate != null) {
+            if (newestDate == oldestDate) "文件日期：$newestDate" else "日期范围：$oldestDate 至 $newestDate"
+        } else ""
+
+        AlertDialog(
+            onDismissRequest = { showConfirmDelete = false },
+            title = { Text("确认删除选中的 ${selectedItems.size} 个文件？", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = "删除后将释放约 ${SystemScanner.formatBytes(selectedTotalBytes)}，此操作无法恢复，请确认不需要后再删除。",
+                        fontSize = 13.5.sp,
+                        color = Color(0xFF991B1B),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (dateRangeLine.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(dateRangeLine, fontSize = 12.5.sp, color = Color(0xFF475569))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(previewNames + moreSuffix, fontSize = 12.5.sp, color = Color(0xFF0F172A))
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !deletingMedia,
+                    onClick = {
+                        if (deletingMedia) return@Button
+                        showConfirmDelete = false
+                        deletingMedia = true
+                        val toDelete = selectedPaths
+                        val tabCopy = activeTab
+                        scope.launch {
+                            val (cnt, freed) = try {
+                                LargeMediaCleaner.deleteSelectedMedia(context, toDelete)
+                            } finally {
+                                deletingMedia = false
+                            }
+                            GuardStore.postBanner("已安全清理 $cnt 个大文件/截屏，释放空间 ${SystemScanner.formatBytes(freed)}。")
+                            if (activeTab == tabCopy) {
+                                scanActiveTab(tabCopy)
+                            } else {
+                                if (tabCopy == CleanMediaCategory.LARGE_VIDEO) videoScanned = false else screenshotScanned = false
+                            }
+                            onRefresh()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) {
+                    Text("确认删除", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmDelete = false }) { Text("取消") }
+            }
+        )
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("🎬 超大视频与误触截屏清理", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text("专清 ≥50MB 口袋误录视频与多余截屏，可先点「预览」确认，绝不碰普通相册照片", fontSize = 13.sp, color = Color(0xFF64748B))
+                }
+                TextButton(
+                    onClick = {
+                        expanded = !expanded
+                        val alreadyScanned = if (activeTab == CleanMediaCategory.LARGE_VIDEO) videoScanned else screenshotScanned
+                        if (expanded && !alreadyScanned) scanActiveTab(activeTab)
+                    }
+                ) {
+                    Text(if (expanded) "收起" else "扫描", fontWeight = FontWeight.Bold)
+                }
+            }
+            if (expanded) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val isVideo = activeTab == CleanMediaCategory.LARGE_VIDEO
+                    Button(
+                        onClick = {
+                            if (activeTab != CleanMediaCategory.LARGE_VIDEO) {
+                                activeTab = CleanMediaCategory.LARGE_VIDEO
+                                selectedPaths = emptySet()
+                                expandAll = false
+                                if (!videoScanned) scanActiveTab(CleanMediaCategory.LARGE_VIDEO) else { scanJob?.cancel(); scanJob = null; scanningMedia = false }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isVideo) Color(0xFF15803D) else Color(0xFFF1F5F9)
+                        )
+                    ) {
+                        Text(
+                            "大视频 (≥50MB)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isVideo) Color.White else Color(0xFF475569)
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            if (activeTab != CleanMediaCategory.SCREENSHOT) {
+                                activeTab = CleanMediaCategory.SCREENSHOT
+                                selectedPaths = emptySet()
+                                expandAll = false
+                                if (!screenshotScanned) scanActiveTab(CleanMediaCategory.SCREENSHOT) else { scanJob?.cancel(); scanJob = null; scanningMedia = false }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (!isVideo) Color(0xFF15803D) else Color(0xFFF1F5F9)
+                        )
+                    ) {
+                        Text(
+                            "误触截屏",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (!isVideo) Color.White else Color(0xFF475569)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (scanningMedia) {
+                    Text("正在扫描，请稍候...", fontSize = 14.sp, color = Color(0xFF475569))
+                } else if (currentList.isEmpty()) {
+                    Text(
+                        text = if (activeTab == CleanMediaCategory.LARGE_VIDEO) {
+                            "未发现大于 50MB 的视频文件（需在权限中心开启文件清理权限）。"
+                        } else {
+                            "未发现截屏图片（需在权限中心开启文件清理权限）。"
+                        },
+                        fontSize = 13.5.sp,
+                        color = Color(0xFF15803D)
+                    )
+                } else {
+                    val visibleItems = if (expandAll) currentList else currentList.take(MEDIA_VISIBLE_LIMIT)
+                    val visiblePathSet = visibleItems.map { it.absolutePath }.toSet()
+                    val allVisibleSelected = visiblePathSet.isNotEmpty() && visiblePathSet.all { it in selectedPaths }
+                    val totalSize = currentList.filter { it.absolutePath in selectedPaths }.sumOf { it.sizeBytes }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "共 ${currentList.size} 个，已选 ${selectedPaths.size} 个",
+                            fontSize = 12.5.sp,
+                            color = Color(0xFF64748B)
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedPaths = if (allVisibleSelected) {
+                                    selectedPaths - visiblePathSet
+                                } else {
+                                    selectedPaths + visiblePathSet
+                                }
+                            }
+                        ) {
+                            Text(if (allVisibleSelected) "取消可见" else "全选可见的 ${visibleItems.size} 个", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    visibleItems.forEach { item ->
+                        val checked = item.absolutePath in selectedPaths
+                        val dateLabel = if (item.lastModifiedMs > 0L) " · ${dateFormatter.format(Date(item.lastModifiedMs))}" else ""
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    selectedPaths = if (checked) selectedPaths - item.absolutePath else selectedPaths + item.absolutePath
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(item.fileName, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A), maxLines = 1)
+                                Text(
+                                    text = "${item.folderHint} · ${SystemScanner.formatBytes(item.sizeBytes)}$dateLabel",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (!LargeMediaCleaner.openPreviewSafely(context, item)) {
+                                        GuardStore.postBanner("未找到可预览该文件的系统相册或播放器。")
+                                    }
+                                }
+                            ) {
+                                Text("预览", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                    }
+
+                    if (currentList.size > MEDIA_VISIBLE_LIMIT) {
+                        TextButton(
+                            onClick = { expandAll = !expandAll },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (expandAll) "收起列表" else "展开全部（共 ${currentList.size} 个）",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { scanActiveTab(activeTab) },
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("重扫", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            enabled = selectedPaths.isNotEmpty(),
+                            onClick = { showConfirmDelete = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                        ) {
+                            Text(
+                                text = if (selectedPaths.isEmpty()) "请先勾选要删的文件" else "删除选中的 ${selectedPaths.size} 个（${SystemScanner.formatBytes(totalSize)}）",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FamilyInfoEditorCard(
+    currentAddress: String,
+    currentWifiName: String,
+    currentWifiPassword: String
+) {
+    val context = LocalContext.current
+    var showDialog by remember { mutableStateOf(false) }
+    var addrInput by remember(currentAddress) { mutableStateOf(currentAddress) }
+    var wifiNameInput by remember(currentWifiName) { mutableStateOf(currentWifiName) }
+    var wifiPassInput by remember(currentWifiPassword) { mutableStateOf(currentWifiPassword) }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("编辑家庭常用大字卡（纯本地）", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = "填写后，家长在首页点「家庭大字卡」即可全屏展示超大字体，方便打车给司机看住址或给亲戚连家里 Wi-Fi。仅存本机，绝不联网上传。",
+                        fontSize = 13.sp,
+                        color = Color(0xFF475569)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = addrInput,
+                        onValueChange = { if (it.length <= 120) addrInput = it },
+                        label = { Text("家庭住址（选填）") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = wifiNameInput,
+                        onValueChange = { if (it.length <= 48) wifiNameInput = it },
+                        label = { Text("家里 Wi-Fi 名称（选填）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = wifiPassInput,
+                        onValueChange = { if (it.length <= 48) wifiPassInput = it },
+                        label = { Text("家里 Wi-Fi 密码（选填）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        GuardStore.saveFamilyInfoCard(context, addrInput, wifiNameInput, wifiPassInput)
+                        GuardStore.postBanner("已保存家庭大字卡信息（纯本地存储）。")
+                        showDialog = false
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    val summary = when {
+        currentAddress.isNotBlank() && currentWifiName.isNotBlank() -> "已填写住址与 Wi-Fi（$currentWifiName）"
+        currentAddress.isNotBlank() -> "已填写家庭住址"
+        currentWifiName.isNotBlank() -> "已填写 Wi-Fi（$currentWifiName）"
+        else -> "未填写：可填入家庭住址与 Wi-Fi 密码，方便家长一键大字展示"
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Text("🪪 主页「家庭大字卡」内容设置", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                Text(summary, fontSize = 13.sp, color = Color(0xFF475569))
+            }
+            OutlinedButton(
+                onClick = {
+                    addrInput = currentAddress
+                    wifiNameInput = currentWifiName
+                    wifiPassInput = currentWifiPassword
+                    showDialog = true
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(if (currentAddress.isNotBlank() || currentWifiName.isNotBlank()) "修改" else "填写", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun RemoteScamAuditCard(
+    remoteApps: List<InstalledAppAuditItem>,
+    onRefresh: () -> Unit
+) {
+    val context = LocalContext.current
+    val hasRisk = remoteApps.isNotEmpty()
+    val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (hasRisk) Color(0xFFFEF2F2) else Color(0xFFF0FDF4)
+        )
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                text = if (hasRisk) "🚨 发现 ${remoteApps.size} 个高危远控 / 屏幕共享软件！" else "✅ 未发现高危远控 / 涉诈屏幕共享软件",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (hasRisk) Color(0xFF991B1B) else Color(0xFF15803D)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (hasRisk) {
+                    "“百万保障 / 客服退款 / 安全账户”骗局最常诱导长辈装这类远控或会议软件偷看验证码。如果不是您本人安装用来远程帮父母的，请立刻卸载！"
+                } else {
+                    "已排查向日葵、ToDesk、AnyDesk、TeamViewer、AirDroid、RustDesk 及常见涉诈「屏幕共享 / 银联会议 / 客服共享」马甲，当前安全。"
+                },
+                fontSize = 13.sp,
+                color = if (hasRisk) Color(0xFF7F1D1D) else Color(0xFF166534)
+            )
+            if (hasRisk) {
+                Spacer(Modifier.height(10.dp))
+                remoteApps.forEach { app ->
+                    val timeStr = if (app.firstInstallTimeMs > 0L) "装于 ${dateFmt.format(Date(app.firstInstallTimeMs))}" else app.packageName
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(app.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                            Text(timeStr, fontSize = 12.sp, color = Color(0xFF64748B))
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        GuardStore.toggleCustomProtected(context, app.packageName)
+                                        GuardStore.postBanner("已将「${app.appName}」标为子女自用安全软件（加入个人保护名单）。")
+                                        onRefresh()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("子女自用·标安全", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                                }
+                                Button(
+                                    onClick = {
+                                        try {
+                                            context.startActivity(Intent(Intent.ACTION_DELETE).apply {
+                                                data = Uri.parse("package:${app.packageName}")
+                                            })
+                                        } catch (_: Exception) {}
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                                ) {
+                                    Text("立即卸载", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentInstallRadarCard(
+    recentApps: List<InstalledAppAuditItem>,
+    onRefresh: () -> Unit
+) {
+    val context = LocalContext.current
+    var userToggled by remember { mutableStateOf(false) }
+    var manualExpanded by remember { mutableStateOf(false) }
+    var expandAllRecent by remember { mutableStateOf(false) }
+    val expanded = if (userToggled) manualExpanded else recentApps.isNotEmpty()
+    val dateFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.CHINA) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("🕒 最近 7 天新装软件雷达（${recentApps.size} 个）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text("一眼核对家长这周有没有手滑误装陌生软件", fontSize = 13.sp, color = Color(0xFF64748B))
+                }
+                TextButton(
+                    onClick = {
+                        userToggled = true
+                        manualExpanded = !expanded
+                    }
+                ) {
+                    Text(if (expanded) "收起" else "查看", fontWeight = FontWeight.Bold)
+                }
+            }
+            if (expanded) {
+                Spacer(Modifier.height(8.dp))
+                if (recentApps.isEmpty()) {
+                    Text("最近 7 天没有新安装的第三方软件，很稳！", fontSize = 13.5.sp, color = Color(0xFF15803D))
+                } else {
+                    val visibleRecent = if (expandAllRecent) recentApps else recentApps.take(RECENT_VISIBLE_LIMIT)
+                    visibleRecent.forEach { app ->
+                        val timeText = if (app.firstInstallTimeMs > 0L) dateFmt.format(Date(app.firstInstallTimeMs)) else "近期"
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(app.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                Text(
+                                    text = "安装于 $timeText" + when {
+                                        app.isHighRiskRemote -> " · ⚠️ 高危远控/共享"
+                                        app.isSuspectRogue -> " · ⚠️ 疑似流氓马甲"
+                                        app.isStrictProtected -> " · 已保护"
+                                        else -> ""
+                                    },
+                                    fontSize = 12.5.sp,
+                                    color = if (app.isHighRiskRemote || app.isSuspectRogue) Color(0xFFDC2626) else Color(0xFF64748B)
+                                )
+                            }
+                            if (!app.isBuiltInStrict) {
+                                if (!app.isCustomLocked) {
+                                    TextButton(
+                                        onClick = {
+                                            GuardStore.toggleCustomProtected(context, app.packageName)
+                                            GuardStore.postBanner("已将「${app.appName}」加入个人保护名单。")
+                                            onRefresh()
+                                        }
+                                    ) {
+                                        Text("加保护", fontSize = 12.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (!app.isTrustedRegular) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_DELETE).apply {
+                                                    data = Uri.parse("package:${app.packageName}")
+                                                })
+                                            } catch (_: Exception) {}
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("卸载", fontSize = 12.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                    }
+                    if (recentApps.size > RECENT_VISIBLE_LIMIT) {
+                        TextButton(
+                            onClick = { expandAllRecent = !expandAllRecent },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (expandAllRecent) "收起新装列表" else "展开全部新装软件（共 ${recentApps.size} 个）",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }

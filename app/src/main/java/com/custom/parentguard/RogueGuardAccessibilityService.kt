@@ -63,7 +63,7 @@ class RogueGuardAccessibilityService : AccessibilityService() {
 
     private val HIGH_RISK_INSTALL_KEYWORDS = listOf(
         "未知来源", "高风险", "未经官方", "恶意", "风险应用", "安全风险", "报毒"
-    ) + IroncladWhitelist.ROGUE_NAME_HINTS
+    ) + IroncladWhitelist.ROGUE_NAME_HINTS + IroncladWhitelist.SCAM_REMOTE_NAME_HINTS
 
     private val CANCEL_LABELS = setOf("取消", "否", "拒绝", "不安装", "放弃安装", "cancel", "no", "deny")
 
@@ -157,23 +157,31 @@ class RogueGuardAccessibilityService : AccessibilityService() {
     }
 
     private fun findCancelButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val targetWinId = root.windowId
         val byId = root.findAccessibilityNodeInfosByViewId("android:id/button2")
         if (!byId.isNullOrEmpty()) {
             val cand = byId.first()
             val t = (cand.text?.toString() ?: "").trim().lowercase()
-            if (t in CANCEL_LABELS) return cand
+            if (cand.windowId == targetWinId && t in CANCEL_LABELS) return cand
         }
-        fun walk(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-            if (n == null) return null
+        fun isButtonOrClickableParent(node: AccessibilityNodeInfo): Boolean {
+            val cls = node.className?.toString() ?: ""
+            if (cls.endsWith("Button") && node.isEnabled) return true
+            if (node.isClickable && node.isEnabled) return true
+            val p = node.parent
+            return p != null && p.isClickable && p.isEnabled
+        }
+        fun walk(n: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (n == null || depth > 12 || n.windowId != targetWinId) return null
             val t = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim().lowercase()
-            if (t.isNotEmpty() && t in CANCEL_LABELS) return n
+            if (t.isNotEmpty() && t in CANCEL_LABELS && isButtonOrClickableParent(n)) return n
             for (i in 0 until n.childCount) {
-                val r = walk(n.getChild(i))
+                val r = walk(n.getChild(i), depth + 1)
                 if (r != null) return r
             }
             return null
         }
-        return walk(root)
+        return walk(root, 0)
     }
 
     private fun clickSafe(node: AccessibilityNodeInfo): Boolean {

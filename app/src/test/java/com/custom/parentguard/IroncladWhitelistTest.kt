@@ -375,4 +375,198 @@ class IroncladWhitelistTest {
         assertFalse(SecureAccessibilityHelper.containsComponent(other, full))
         assertFalse(SecureAccessibilityHelper.containsComponent(null, full))
     }
+
+    @Test
+    fun volumeTargetCalculationRespectsBounds() {
+        assertEquals(0, ElderRescueTools.computeTargetVolume(0))
+        assertEquals(12, ElderRescueTools.computeTargetVolume(15, 0.8f))
+        assertEquals(1, ElderRescueTools.computeTargetVolume(1, 0.8f))
+        assertEquals(15, ElderRescueTools.computeTargetVolume(15, 1.5f))
+    }
+
+    @Test
+    fun offlineNetworkDiagnosisIdentifiesAirplaneWifiAndMobileStates() {
+        val air = ElderRescueTools.evaluateNetworkDiagnosis(airplaneModeOn = true, hasWifi = false, hasCellular = false, mobileDataEnabled = true)
+        assertFalse(air.isHealthy)
+        assertEquals(NetworkFixAction.OPEN_AIRPLANE_SETTINGS, air.action)
+
+        val wifi = ElderRescueTools.evaluateNetworkDiagnosis(airplaneModeOn = false, hasWifi = true, hasCellular = false, mobileDataEnabled = false)
+        assertTrue(wifi.isHealthy)
+
+        val cell = ElderRescueTools.evaluateNetworkDiagnosis(airplaneModeOn = false, hasWifi = false, hasCellular = true, mobileDataEnabled = true)
+        assertTrue(cell.isHealthy)
+
+        val off = ElderRescueTools.evaluateNetworkDiagnosis(airplaneModeOn = false, hasWifi = false, hasCellular = false, mobileDataEnabled = false)
+        assertFalse(off.isHealthy)
+        assertEquals(NetworkFixAction.OPEN_INTERNET_PANEL, off.action)
+    }
+
+    @Test
+    fun batteryTemperatureEvaluationLabelsAccurately() {
+        assertEquals("正常", ElderRescueTools.evaluateBatteryTempLabel(32.5))
+        assertEquals("微温", ElderRescueTools.evaluateBatteryTempLabel(39.0))
+        assertEquals("偏烫（建议歇一会再充）", ElderRescueTools.evaluateBatteryTempLabel(44.2))
+        assertEquals("偏冷", ElderRescueTools.evaluateBatteryTempLabel(3.0))
+    }
+
+    @Test
+    fun largeMediaCleanerFiltersVideosAndScreenshotsSafely() {
+        assertTrue(LargeMediaCleaner.isLargeVideoCandidate("VID_20261129.mp4", 80L * 1024L * 1024L))
+        assertFalse(LargeMediaCleaner.isLargeVideoCandidate("VID_short.mp4", 10L * 1024L * 1024L))
+        assertFalse(LargeMediaCleaner.isLargeVideoCandidate("IMG_family.jpg", 100L * 1024L * 1024L))
+
+        assertTrue(LargeMediaCleaner.isScreenshotImage("Screenshot_2026-11-29.png"))
+        assertTrue(LargeMediaCleaner.isScreenshotImage("screen_01.JPG"))
+        assertFalse(LargeMediaCleaner.isScreenshotImage(".trashed_01.png"))
+        assertFalse(LargeMediaCleaner.isScreenshotImage("record.mp4"))
+    }
+
+    @Test
+    fun dndFilterNeverMisclassifiesUnknownAsActiveDnd() {
+        // NotificationManager.INTERRUPTION_FILTER_UNKNOWN = 0, ALL = 1, PRIORITY = 2, NONE = 3, ALARMS = 4
+        assertFalse(ElderRescueTools.isExplicitDndInterruptionFilter(0))
+        assertFalse(ElderRescueTools.isExplicitDndInterruptionFilter(1))
+        assertTrue(ElderRescueTools.isExplicitDndInterruptionFilter(2))
+        assertTrue(ElderRescueTools.isExplicitDndInterruptionFilter(3))
+        assertTrue(ElderRescueTools.isExplicitDndInterruptionFilter(4))
+    }
+
+    @Test
+    fun unvalidatedWifiIsReportedAsRouterWithoutInternet() {
+        val noNetWifi = ElderRescueTools.evaluateNetworkDiagnosis(
+            airplaneModeOn = false,
+            hasWifi = true,
+            hasCellular = false,
+            mobileDataEnabled = false,
+            internetValidated = false
+        )
+        assertFalse(noNetWifi.isHealthy)
+        assertTrue(noNetWifi.headline.contains("没网"))
+        assertEquals("未知", ElderRescueTools.evaluateBatteryTempLabel(null))
+    }
+
+    @Test
+    fun pathNormalizationDeduplicatesWeixinCaseVariants() {
+        val a = LargeMediaCleaner.normalizePathKey("/storage/emulated/0/Download/WeiXin/demo.mp4")
+        val b = LargeMediaCleaner.normalizePathKey("/storage/emulated/0/Download/Weixin/demo.mp4")
+        assertEquals(a, b)
+        assertEquals(
+            ApkResidueScanner.normalizePathKey("/storage/emulated/0/Download/WeiXin/app.apk"),
+            ApkResidueScanner.normalizePathKey("/storage/emulated/0/Download/Weixin/app.apk")
+        )
+    }
+
+    @Test
+    fun highRiskRemoteAndScamAppsAreFlaggedUnlessChildMarksSafe() {
+        // 常见远控工具与电诈涉诈马甲应被识别
+        assertTrue(IroncladWhitelist.isHighRiskRemoteOrScamApp("com.oray.sunlogin", "向日葵远程控制", selfPkg))
+        assertTrue(IroncladWhitelist.isHighRiskRemoteOrScamApp("com.todesk", "ToDesk", selfPkg))
+        assertTrue(IroncladWhitelist.isHighRiskRemoteOrScamApp("com.unknown.fake", "银联会议", selfPkg))
+        assertTrue(IroncladWhitelist.isHighRiskRemoteOrScamApp("com.unknown.fake2", "百万保障客服共享", selfPkg))
+
+        // 正常软件与微信/银行绝不误报
+        assertFalse(IroncladWhitelist.isHighRiskRemoteOrScamApp("com.tencent.mm", "微信", selfPkg))
+        assertFalse(IroncladWhitelist.isHighRiskRemoteOrScamApp("com.ss.android.ugc.aweme", "抖音", selfPkg))
+
+        // 若子女自用向日葵并加入个人保护名单，必须立刻消警
+        val childCustom = setOf("com.oray.sunlogin")
+        assertFalse(IroncladWhitelist.isHighRiskRemoteOrScamApp("com.oray.sunlogin", "向日葵远程控制", selfPkg, childCustom))
+    }
+
+    @Test
+    fun recentInstallWindowDetectsLastSevenDaysAccurately() {
+        val now = 2_000_000_000_000L
+        val twoDaysAgo = now - 2L * 86_400_000L
+        val tenDaysAgo = now - 10L * 86_400_000L
+
+        val recent = InstalledAppAuditItem("a.b", "新装软件", false, false, false, false, false, twoDaysAgo)
+        val old = InstalledAppAuditItem("c.d", "旧软件", false, false, false, false, false, tenDaysAgo)
+        val unknown = InstalledAppAuditItem("e.f", "未知时间", false, false, false, false, false, 0L)
+
+        assertTrue(recent.isInstalledWithinDays(now, 7))
+        assertFalse(old.isInstalledWithinDays(now, 7))
+        assertFalse(unknown.isInstalledWithinDays(now, 7))
+    }
+
+    @Test
+    fun backupCodecRoundTripsHideChildTabOption() {
+        val cfg = GuardConfig(hideChildTabOnHome = true)
+        val encoded = WhitelistTransferCodec.encode(emptySet(), cfg, "儿子", "13800138000")
+        val decoded = WhitelistTransferCodec.decode(encoded)
+        assertTrue(decoded != null)
+        assertEquals(true, decoded!!.hideChildTabOnHome)
+    }
+
+    @Test
+    fun antiScamAlertCountDoesNotDoubleCountDualFlaggedApps() {
+        val dualApp = InstalledAppAuditItem(
+            packageName = "com.scam.dual",
+            appName = "银联会议强力清理",
+            isBuiltInStrict = false,
+            isCustomLocked = false,
+            isTrustedRegular = false,
+            isSuspectRogue = true,
+            isHighRiskRemote = true
+        )
+        val rogueOnly = InstalledAppAuditItem(
+            packageName = "com.scam.rogue",
+            appName = "走路赚钱清理大师",
+            isBuiltInStrict = false,
+            isCustomLocked = false,
+            isTrustedRegular = false,
+            isSuspectRogue = true,
+            isHighRiskRemote = false
+        )
+        val snap = GuardSnapshot(auditedApps = listOf(dualApp, rogueOnly))
+        assertEquals(1, snap.highRiskRemoteCount)
+        assertEquals(2, snap.suspectRogueCount)
+        assertEquals(2, snap.antiScamAlertCount)
+    }
+
+    @Test
+    fun installerBlockerStopsScamRemoteApkInstallButAllowsUninstall() {
+        val keywords = listOf("未知来源", "高风险") + IroncladWhitelist.ROGUE_NAME_HINTS + IroncladWhitelist.SCAM_REMOTE_NAME_HINTS
+        assertTrue(CleanDecisionRules.shouldBlockInstallerWindow("是否安装 银联会议？ 取消 安装", keywords))
+        assertTrue(CleanDecisionRules.shouldBlockInstallerWindow("正在安装 百万保障客服共享 取消 继续安装", keywords))
+        assertFalse(CleanDecisionRules.shouldBlockInstallerWindow("要卸载 银联会议 吗？ 取消 确定", keywords))
+    }
+
+    @Test
+    fun volumeRestoreDistinguishesDndFromSecurityExceptionAndZeroRing() {
+        val dnd = ElderRescueTools.buildVolumeRestoreResult(dndActive = true, ringPermissionDenied = false, ringStillZero = true)
+        assertTrue(dnd.blockedByDnd)
+        assertTrue(dnd.message.contains("勿扰"))
+
+        val perm = ElderRescueTools.buildVolumeRestoreResult(dndActive = false, ringPermissionDenied = true, ringStillZero = false)
+        assertFalse(perm.blockedByDnd)
+        assertFalse(perm.message.contains("勿扰"))
+        assertTrue(perm.message.contains("侧边音量加键"))
+
+        val zero = ElderRescueTools.buildVolumeRestoreResult(dndActive = false, ringPermissionDenied = false, ringStillZero = true)
+        assertFalse(zero.blockedByDnd)
+        assertFalse(zero.message.contains("勿扰"))
+
+        val ok = ElderRescueTools.buildVolumeRestoreResult(dndActive = false, ringPermissionDenied = false, ringStillZero = false)
+        assertFalse(ok.blockedByDnd)
+        assertTrue(ok.message.contains("恢复好啦"))
+    }
+
+    @Test
+    fun genericRemoteWordsFlagAuditWithoutFalseBlockingNormalInstaller() {
+        // 「云客服 / 远程协助」仍会在反诈列表提醒核对，但绝不放进自动安装拦截词表误杀正常 App 安装
+        assertTrue(IroncladWhitelist.isHighRiskRemoteOrScamApp("com.normal.work", "企业云客服", selfPkg))
+        val installKeywords = listOf("未知来源", "高风险") + IroncladWhitelist.ROGUE_NAME_HINTS + IroncladWhitelist.SCAM_REMOTE_NAME_HINTS
+        assertFalse(CleanDecisionRules.shouldBlockInstallerWindow("是否安装 企业云客服？ 取消 安装", installKeywords))
+        assertTrue(CleanDecisionRules.shouldBlockInstallerWindow("是否安装 银联会议？ 取消 安装", installKeywords))
+    }
+
+    @Test
+    fun largeMediaPathWhitelistEnforcesStrictDirectoryBoundaries() {
+        val allowed = listOf("/storage/emulated/0/Download", "/storage/emulated/0/Pictures/Screenshots")
+        assertTrue(LargeMediaCleaner.isPathWithinAllowedDirs("/storage/emulated/0/Download/WeiXin/video.mp4", allowed))
+        assertTrue(LargeMediaCleaner.isPathWithinAllowedDirs("/storage/emulated/0/pictures/screenshots/s1.png", allowed))
+        // 前缀相似目录（Download2）与普通相册照片目录（DCIM/Camera 不在截屏白名单）必须拒绝
+        assertFalse(LargeMediaCleaner.isPathWithinAllowedDirs("/storage/emulated/0/Download2/video.mp4", allowed))
+        assertFalse(LargeMediaCleaner.isPathWithinAllowedDirs("/storage/emulated/0/DCIM/Camera/family.jpg", allowed))
+    }
 }
