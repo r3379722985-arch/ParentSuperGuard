@@ -69,7 +69,10 @@ fun ChildToolsScreen(
     homeAddress: String,
     wifiName: String,
     wifiPassword: String,
+    medicalNote: String,
     batteryHealth: BatteryHealthInfo,
+    thirdPartyA11y: List<ThirdPartyAccessibilityItem>,
+    defaultAppAudit: DefaultAppAuditReport,
     hasAdbSilent: Boolean,
     scanning: Boolean,
     onOpenPermissionCenter: () -> Unit,
@@ -382,16 +385,19 @@ fun ChildToolsScreen(
         ) {
             Column(Modifier.weight(1f)) {
                 Text("🔧 子女管理中心", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                val hasTopRisk = thirdPartyA11y.isNotEmpty() || snapshot.highRiskRemoteCount > 0 || defaultAppAudit.hasAnyHijack || snapshot.suspectRogueCount > 0
                 val riskSummary = when {
+                    thirdPartyA11y.isNotEmpty() -> "🚨 检测到 ${thirdPartyA11y.size} 个第三方软件开着无障碍，请进「反诈排查」核对"
                     snapshot.highRiskRemoteCount > 0 -> "⚠️ 检测到 ${snapshot.highRiskRemoteCount} 个远控/屏幕共享软件，请进「反诈排查」核对"
+                    defaultAppAudit.hasAnyHijack -> "⚠️ 默认桌面或浏览器疑被第三方劫持，请进「反诈排查」核对"
                     snapshot.suspectRogueCount > 0 -> "发现 ${snapshot.suspectRogueCount} 个疑似流氓马甲软件"
                     else -> "配完点右侧锁上交还家长，长辈主页保持极简"
                 }
                 Text(
                     text = riskSummary,
                     fontSize = 12.sp,
-                    color = if (snapshot.highRiskRemoteCount > 0 || snapshot.suspectRogueCount > 0) Color(0xFFDC2626) else Color(0xFF64748B),
-                    fontWeight = if (snapshot.highRiskRemoteCount > 0) FontWeight.Bold else FontWeight.Normal
+                    color = if (hasTopRisk) Color(0xFFDC2626) else Color(0xFF64748B),
+                    fontWeight = if (thirdPartyA11y.isNotEmpty() || snapshot.highRiskRemoteCount > 0) FontWeight.Bold else FontWeight.Normal
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -406,7 +412,7 @@ fun ChildToolsScreen(
         }
 
         // 4 分区紧凑切换栏（上下双行图标+文字，抗窄屏与长辈 1.3x 系统大字体不截断）
-        val antiScamAlertCount = snapshot.antiScamAlertCount
+        val antiScamAlertCount = snapshot.antiScamAlertCount + thirdPartyA11y.size + (if (defaultAppAudit.hasAnyHijack) 1 else 0)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -472,6 +478,8 @@ fun ChildToolsScreen(
             batteryHealth = batteryHealth,
             permSnapshot = permSnapshot,
             hasAdbSilent = hasAdbSilent,
+            thirdPartyA11yCount = thirdPartyA11y.size,
+            hasDefaultHijack = defaultAppAudit.hasAnyHijack,
             scanning = scanning,
             onRefresh = onRefresh,
             onJumpToAntiScam = { childSection = 1 }
@@ -577,9 +585,14 @@ fun ChildToolsScreen(
                         checked = "lock_desktop" in checklistDoneIds,
                         title = "3. 开启「锁定桌面布局」防图标拖丢",
                         desc = rom.lockDesktopHint,
-                        actionText = null,
+                        actionText = "桌面设置",
                         onToggle = { GuardStore.toggleChecklistItem(context, "lock_desktop") },
-                        onAction = {}
+                        onAction = {
+                            try { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                            catch (_: Exception) {
+                                try { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+                            }
+                        }
                     )
                     HorizontalDivider(color = Color(0xFFF1F5F9))
 
@@ -614,6 +627,19 @@ fun ChildToolsScreen(
 
             1 -> {
         // ==================== 分区 1：反诈与软件排查 ====================
+        ThirdPartyA11yAuditCard(
+            items = thirdPartyA11y,
+            onRefresh = onRefresh
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        DefaultAppHijackCard(
+            report = defaultAppAudit
+        )
+
+        Spacer(Modifier.height(14.dp))
+
         RemoteScamAuditCard(
             remoteApps = snapshot.highRiskRemoteApps,
             onRefresh = onRefresh
@@ -1182,7 +1208,8 @@ fun ChildToolsScreen(
         FamilyInfoEditorCard(
             currentAddress = homeAddress,
             currentWifiName = wifiName,
-            currentWifiPassword = wifiPassword
+            currentWifiPassword = wifiPassword,
+            currentMedicalNote = medicalNote
         )
 
         Spacer(Modifier.height(14.dp))
@@ -1428,9 +1455,9 @@ private fun VersionInfoCard(rom: RomFamily) {
         try {
             val pi = context.packageManager.getPackageInfo(context.packageName, 0)
             val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
-            Pair(pi.versionName ?: "8.1.3", code)
+            Pair(pi.versionName ?: "8.2", code)
         } catch (_: Exception) {
-            Pair("8.1.3", 0L)
+            Pair("8.2", 0L)
         }
     }
     val summaryText = "安心超级卫士 v$verName (code=$verCode) · ${rom.displayName} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
@@ -1939,6 +1966,8 @@ private fun DeviceHealthOverviewCard(
     batteryHealth: BatteryHealthInfo,
     permSnapshot: PermissionSnapshot,
     hasAdbSilent: Boolean,
+    thirdPartyA11yCount: Int,
+    hasDefaultHijack: Boolean,
     scanning: Boolean,
     onRefresh: () -> Unit,
     onJumpToAntiScam: () -> Unit
@@ -1949,7 +1978,7 @@ private fun DeviceHealthOverviewCard(
     } else 0
     val tempStr = batteryHealth.tempCelsius?.let { String.format(Locale.CHINA, "%.1f℃", it) } ?: "--"
     val chargeTag = if (batteryHealth.isCharging) "充电中" else "未充电"
-    val hasRisk = snapshot.highRiskRemoteCount > 0 || snapshot.suspectRogueCount > 0
+    val hasRisk = thirdPartyA11yCount > 0 || snapshot.highRiskRemoteCount > 0 || hasDefaultHijack || snapshot.suspectRogueCount > 0
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1968,13 +1997,13 @@ private fun DeviceHealthOverviewCard(
                         onClick = {
                             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date())
                             val report = buildString {
-                                appendLine("【安心超级卫士 v8.1.3 家庭巡检体检单】")
+                                appendLine("【安心超级卫士 v8.2 家庭巡检体检单】")
                                 appendLine("巡检时间：$ts")
                                 appendLine("设备机型：${Build.MANUFACTURER} ${Build.MODEL}（${rom.displayName} · Android ${Build.VERSION.RELEASE}）")
                                 appendLine("剩余存储：${SystemScanner.formatBytes(snapshot.availStorageBytes)} ($freeRatioPct%)｜可清缓存：${SystemScanner.formatBytes(snapshot.totalCleanableBytes)}")
                                 appendLine("电池健康：${batteryHealth.levelPercent}% · $tempStr（健康${batteryHealth.healthLabel} · ${batteryHealth.tempLabel} · $chargeTag）")
                                 appendLine("权限状态：${if (hasAdbSilent) "ADB无感已激活" else "手动开关模式"}｜核心权限 ${permSnapshot.readyCount}/4")
-                                append("反诈排查：高危远控/共享 ${snapshot.highRiskRemoteCount} 个｜疑似流氓 ${snapshot.suspectRogueCount} 个｜近7天新装 ${snapshot.recentInstalledApps.size} 个")
+                                append("反诈排查：第三方无障碍 $thirdPartyA11yCount 个｜高危远控 ${snapshot.highRiskRemoteCount} 个｜默认应用劫持 ${if (hasDefaultHijack) "有" else "无"}｜疑似流氓 ${snapshot.suspectRogueCount} 个｜近7天新装 ${snapshot.recentInstalledApps.size} 个")
                             }
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             cm?.setPrimaryClip(ClipData.newPlainText("PSGHealthReport", report))
@@ -2014,7 +2043,9 @@ private fun DeviceHealthOverviewCard(
                 HealthMetricTile(
                     title = "反诈安全巡检",
                     value = when {
+                        thirdPartyA11yCount > 0 -> "无障碍异常 $thirdPartyA11yCount 个"
                         snapshot.highRiskRemoteCount > 0 -> "远控风险 ${snapshot.highRiskRemoteCount} 个"
+                        hasDefaultHijack -> "默认桌面/浏览器异常"
                         snapshot.suspectRogueCount > 0 -> "疑似流氓 ${snapshot.suspectRogueCount} 个"
                         else -> "未发现异常"
                     },
@@ -2063,42 +2094,51 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
     var scanJob by remember { mutableStateOf<Job?>(null) }
     var videoScanned by remember { mutableStateOf(false) }
     var screenshotScanned by remember { mutableStateOf(false) }
+    var duplicateScanned by remember { mutableStateOf(false) }
     var videoList by remember { mutableStateOf<List<CleanMediaItem>>(emptyList()) }
     var screenshotList by remember { mutableStateOf<List<CleanMediaItem>>(emptyList()) }
+    var duplicateGroups by remember { mutableStateOf<List<DuplicateFileGroup>>(emptyList()) }
     var expandAll by remember { mutableStateOf(false) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showConfirmDelete by remember { mutableStateOf(false) }
 
     val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA) }
-    val currentList = if (activeTab == CleanMediaCategory.LARGE_VIDEO) videoList else screenshotList
+    val duplicateFlatList = remember(duplicateGroups) { duplicateGroups.flatMap { it.duplicates } }
+    val currentList = when (activeTab) {
+        CleanMediaCategory.LARGE_VIDEO -> videoList
+        CleanMediaCategory.SCREENSHOT -> screenshotList
+        CleanMediaCategory.DUPLICATE -> duplicateFlatList
+    }
 
     fun scanActiveTab(targetTab: CleanMediaCategory = activeTab) {
         scanJob?.cancel()
         scanningMedia = true
         var currentJob: Job? = null
         currentJob = scope.launch {
-            val found = try {
-                if (targetTab == CleanMediaCategory.LARGE_VIDEO) {
-                    LargeMediaCleaner.scanLargeVideos()
-                } else {
-                    LargeMediaCleaner.scanScreenshots()
+            try {
+                when (targetTab) {
+                    CleanMediaCategory.LARGE_VIDEO -> {
+                        videoList = LargeMediaCleaner.scanLargeVideos()
+                        videoScanned = true
+                    }
+                    CleanMediaCategory.SCREENSHOT -> {
+                        screenshotList = LargeMediaCleaner.scanScreenshots()
+                        screenshotScanned = true
+                    }
+                    CleanMediaCategory.DUPLICATE -> {
+                        duplicateGroups = LargeMediaCleaner.scanDuplicateLargeFiles()
+                        duplicateScanned = true
+                    }
+                }
+                if (scanJob === currentJob && activeTab == targetTab) {
+                    selectedPaths = emptySet()
+                    expandAll = false
                 }
             } finally {
                 // P2-3 修复：严格按协程实例身份判断，绝不被旧任务的 finally 覆盖成假空态
                 if (scanJob === currentJob) {
                     scanningMedia = false
                 }
-            }
-            if (targetTab == CleanMediaCategory.LARGE_VIDEO) {
-                videoList = found
-                videoScanned = true
-            } else {
-                screenshotList = found
-                screenshotScanned = true
-            }
-            if (scanJob === currentJob && activeTab == targetTab) {
-                selectedPaths = emptySet()
-                expandAll = false
             }
         }
         scanJob = currentJob
@@ -2155,7 +2195,7 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                             if (activeTab == tabCopy) {
                                 scanActiveTab(tabCopy)
                             } else {
-                                if (tabCopy == CleanMediaCategory.LARGE_VIDEO) videoScanned = false else screenshotScanned = false
+                                when (tabCopy) { CleanMediaCategory.LARGE_VIDEO -> videoScanned = false; CleanMediaCategory.SCREENSHOT -> screenshotScanned = false; CleanMediaCategory.DUPLICATE -> duplicateScanned = false }
                             }
                             onRefresh()
                         }
@@ -2189,7 +2229,7 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                 TextButton(
                     onClick = {
                         expanded = !expanded
-                        val alreadyScanned = if (activeTab == CleanMediaCategory.LARGE_VIDEO) videoScanned else screenshotScanned
+                        val alreadyScanned = when (activeTab) { CleanMediaCategory.LARGE_VIDEO -> videoScanned; CleanMediaCategory.SCREENSHOT -> screenshotScanned; CleanMediaCategory.DUPLICATE -> duplicateScanned }
                         if (expanded && !alreadyScanned) scanActiveTab(activeTab)
                     }
                 ) {
@@ -2198,51 +2238,42 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
             }
             if (expanded) {
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val isVideo = activeTab == CleanMediaCategory.LARGE_VIDEO
-                    Button(
-                        onClick = {
-                            if (activeTab != CleanMediaCategory.LARGE_VIDEO) {
-                                activeTab = CleanMediaCategory.LARGE_VIDEO
-                                selectedPaths = emptySet()
-                                expandAll = false
-                                if (!videoScanned) scanActiveTab(CleanMediaCategory.LARGE_VIDEO) else { scanJob?.cancel(); scanJob = null; scanningMedia = false }
-                            }
-                        },
-                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isVideo) Color(0xFF15803D) else Color(0xFFF1F5F9)
-                        )
-                    ) {
-                        Text(
-                            "大视频 (≥50MB)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isVideo) Color.White else Color(0xFF475569)
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            if (activeTab != CleanMediaCategory.SCREENSHOT) {
-                                activeTab = CleanMediaCategory.SCREENSHOT
-                                selectedPaths = emptySet()
-                                expandAll = false
-                                if (!screenshotScanned) scanActiveTab(CleanMediaCategory.SCREENSHOT) else { scanJob?.cancel(); scanJob = null; scanningMedia = false }
-                            }
-                        },
-                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (!isVideo) Color(0xFF15803D) else Color(0xFFF1F5F9)
-                        )
-                    ) {
-                        Text(
-                            "误触截屏",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (!isVideo) Color.White else Color(0xFF475569)
-                        )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        CleanMediaCategory.LARGE_VIDEO to "大视频",
+                        CleanMediaCategory.SCREENSHOT to "误触截屏",
+                        CleanMediaCategory.DUPLICATE to "重复文件"
+                    ).forEach { (cat, label) ->
+                        val selected = activeTab == cat
+                        Button(
+                            onClick = {
+                                if (activeTab != cat) {
+                                    activeTab = cat
+                                    selectedPaths = emptySet()
+                                    expandAll = false
+                                    val scanned = when (cat) {
+                                        CleanMediaCategory.LARGE_VIDEO -> videoScanned
+                                        CleanMediaCategory.SCREENSHOT -> screenshotScanned
+                                        CleanMediaCategory.DUPLICATE -> duplicateScanned
+                                    }
+                                    if (!scanned) scanActiveTab(cat) else { scanJob?.cancel(); scanJob = null; scanningMedia = false }
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) Color(0xFF15803D) else Color(0xFFF1F5F9)
+                            )
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                color = if (selected) Color.White else Color(0xFF475569)
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -2250,10 +2281,10 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                     Text("正在扫描，请稍候...", fontSize = 14.sp, color = Color(0xFF475569))
                 } else if (currentList.isEmpty()) {
                     Text(
-                        text = if (activeTab == CleanMediaCategory.LARGE_VIDEO) {
-                            "未发现大于 50MB 的视频文件（需在权限中心开启文件清理权限）。"
-                        } else {
-                            "未发现截屏图片（需在权限中心开启文件清理权限）。"
+                        text = when (activeTab) {
+                            CleanMediaCategory.LARGE_VIDEO -> "未发现大于 50MB 的视频文件（需在权限中心开启文件清理权限）。"
+                            CleanMediaCategory.SCREENSHOT -> "未发现截屏图片（需在权限中心开启文件清理权限）。"
+                            CleanMediaCategory.DUPLICATE -> "未发现重复保存的大视频副本（≥5MB），没有重复占空间！"
                         },
                         fontSize = 13.5.sp,
                         color = Color(0xFF15803D)
@@ -2367,13 +2398,15 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
 private fun FamilyInfoEditorCard(
     currentAddress: String,
     currentWifiName: String,
-    currentWifiPassword: String
+    currentWifiPassword: String,
+    currentMedicalNote: String
 ) {
     val context = LocalContext.current
     var showDialog by remember { mutableStateOf(false) }
     var addrInput by remember(currentAddress) { mutableStateOf(currentAddress) }
     var wifiNameInput by remember(currentWifiName) { mutableStateOf(currentWifiName) }
     var wifiPassInput by remember(currentWifiPassword) { mutableStateOf(currentWifiPassword) }
+    var medicalInput by remember(currentMedicalNote) { mutableStateOf(currentMedicalNote) }
 
     if (showDialog) {
         AlertDialog(
@@ -2410,12 +2443,20 @@ private fun FamilyInfoEditorCard(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = medicalInput,
+                        onValueChange = { if (it.length <= 160) medicalInput = it },
+                        label = { Text("医疗备忘：血型/过敏史/慢病常用药（选填）") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        GuardStore.saveFamilyInfoCard(context, addrInput, wifiNameInput, wifiPassInput)
+                        GuardStore.saveFamilyInfoCard(context, addrInput, wifiNameInput, wifiPassInput, medicalInput)
                         GuardStore.postBanner("已保存家庭大字卡信息（纯本地存储）。")
                         showDialog = false
                     }
@@ -2427,11 +2468,15 @@ private fun FamilyInfoEditorCard(
         )
     }
 
-    val summary = when {
-        currentAddress.isNotBlank() && currentWifiName.isNotBlank() -> "已填写住址与 Wi-Fi（$currentWifiName）"
-        currentAddress.isNotBlank() -> "已填写家庭住址"
-        currentWifiName.isNotBlank() -> "已填写 Wi-Fi（$currentWifiName）"
-        else -> "未填写：可填入家庭住址与 Wi-Fi 密码，方便家长一键大字展示"
+    val filledParts = buildList {
+        if (currentAddress.isNotBlank()) add("住址")
+        if (currentWifiName.isNotBlank()) add("Wi-Fi($currentWifiName)")
+        if (currentMedicalNote.isNotBlank()) add("医疗备忘")
+    }
+    val summary = if (filledParts.isNotEmpty()) {
+        "已填写：${filledParts.joinToString("、")}"
+    } else {
+        "未填写：可填入家庭住址、Wi-Fi 密码与医疗备忘，方便家长一键大字展示"
     }
 
     Card(
@@ -2452,11 +2497,12 @@ private fun FamilyInfoEditorCard(
                     addrInput = currentAddress
                     wifiNameInput = currentWifiName
                     wifiPassInput = currentWifiPassword
+                    medicalInput = currentMedicalNote
                     showDialog = true
                 },
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text(if (currentAddress.isNotBlank() || currentWifiName.isNotBlank()) "修改" else "填写", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                Text(if (filledParts.isNotEmpty()) "修改" else "填写", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -2647,6 +2693,123 @@ private fun RecentInstallRadarCard(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ThirdPartyA11yAuditCard(
+    items: List<ThirdPartyAccessibilityItem>,
+    onRefresh: () -> Unit
+) {
+    val context = LocalContext.current
+    val hasRisk = items.isNotEmpty()
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (hasRisk) Color(0xFFFEF2F2) else Color(0xFFF0FDF4)
+        )
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                text = if (hasRisk) "🚨 发现 ${items.size} 个第三方软件开着「无障碍权限」" else "✅ 第三方无障碍权限安检通过",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (hasRisk) Color(0xFF991B1B) else Color(0xFF15803D)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (hasRisk) {
+                    "“黑屏盗刷 / 自动输密码”电诈核心就是诱骗开启陌生软件无障碍。若非您本人常用工具（如 GKD/李跳跳），请立刻去系统无障碍里关掉！"
+                } else {
+                    "当前没有未知第三方软件常驻无障碍服务，手机防黑屏盗刷状态安全。"
+                },
+                fontSize = 13.sp,
+                color = if (hasRisk) Color(0xFF7F1D1D) else Color(0xFF166534)
+            )
+            if (hasRisk) {
+                Spacer(Modifier.height(8.dp))
+                items.forEach { item ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(item.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                            Text(item.packageName, fontSize = 12.sp, color = Color(0xFF64748B))
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        GuardStore.toggleCustomProtected(context, item.packageName)
+                                        GuardStore.postBanner("已将「${item.appName}」标为子女自用安全软件。")
+                                        onRefresh()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("子女自用·标安全", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                                }
+                                Button(
+                                    onClick = {
+                                        try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                                ) {
+                                    Text("去无障碍关闭", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DefaultAppHijackCard(report: DefaultAppAuditReport) {
+    val context = LocalContext.current
+    val hasRisk = report.hasAnyHijack
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (hasRisk) Color(0xFFFFF7ED) else Color.White
+        )
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (hasRisk) "⚠️ 默认桌面/浏览器疑被第三方劫持" else "🏠 默认桌面与浏览器防劫持检测",
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasRisk) Color(0xFF9A3412) else Color(0xFF0F172A)
+                    )
+                    Text(
+                        text = "默认桌面：${report.homeAppName}${if (report.homeSuspicious) "（非原厂）" else "（正常）"}\n" +
+                            "默认浏览器：${report.browserAppName}${if (report.browserSuspicious) "（陌生第三方）" else "（正常）"}",
+                        fontSize = 13.sp,
+                        color = if (hasRisk) Color(0xFF9A3412) else Color(0xFF475569)
+                    )
+                }
+                OutlinedButton(
+                    onClick = { SecurityAuditTools.openDefaultAppsSettings(context) },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(if (hasRisk) "去恢复原厂" else "去核对", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

@@ -1,8 +1,12 @@
 package com.custom.parentguard
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.View
+import android.view.ViewParent
+import android.view.Window
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,10 +17,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
 
 @Composable
 fun ElderRescueToolboxCard(
@@ -194,11 +200,28 @@ fun FamilyBigCardDialog(
     homeAddress: String,
     wifiName: String,
     wifiPassword: String,
+    medicalNote: String = "",
     hideChildTabOnHome: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val hasAnyInfo = emergencyPhone.isNotBlank() || homeAddress.isNotBlank() || wifiName.isNotBlank()
+    val hasAnyInfo = emergencyPhone.isNotBlank() || homeAddress.isNotBlank() || wifiName.isNotBlank() || medicalNote.isNotBlank()
+
+    // v8.2：打开家庭大字卡自动调至 100% 满亮度（户外打车给司机看地址/看病极清晰），关闭自动还原
+    // 注意：AlertDialog 是独立 Window，只改 Activity 窗口在部分 ROM 上不生效，必须两个窗口一起调
+    val rootView = LocalView.current
+    DisposableEffect(Unit) {
+        val activityWindow = (context as? Activity)?.window
+        val dialogWindow = findDialogWindow(rootView)
+        val prevActivity = activityWindow?.attributes?.screenBrightness
+        val prevDialog = dialogWindow?.attributes?.screenBrightness
+        applyWindowBrightness(activityWindow, 1.0f)
+        applyWindowBrightness(dialogWindow, 1.0f)
+        onDispose {
+            if (prevActivity != null) applyWindowBrightness(activityWindow, prevActivity)
+            if (prevDialog != null) applyWindowBrightness(dialogWindow, prevDialog)
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -244,6 +267,10 @@ fun FamilyBigCardDialog(
                         }
                         Spacer(Modifier.height(12.dp))
                     }
+                    if (medicalNote.isNotBlank()) {
+                        BigCardField(title = "🏥 医疗备忘（血型/过敏/慢病）", value = medicalNote, accent = Color(0xFFB91C1C))
+                        Spacer(Modifier.height(12.dp))
+                    }
                     if (wifiName.isNotBlank()) {
                         val wifiText = if (wifiPassword.isNotBlank()) {
                             "名称：$wifiName\n密码：$wifiPassword"
@@ -279,4 +306,27 @@ private fun BigCardField(title: String, value: String, accent: Color) {
             Text(text = value, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A), lineHeight = 30.sp)
         }
     }
+}
+
+/** 安全地设置窗口亮度覆盖值（-1 表示跟随系统），失败静默忽略 */
+private fun applyWindowBrightness(window: Window?, value: Float) {
+    if (window == null) return
+    try {
+        val lp = window.attributes
+        lp.screenBrightness = value
+        window.attributes = lp
+    } catch (_: Exception) {
+    }
+}
+
+/** 从 Compose 视图向上找承载 Dialog 的窗口（AlertDialog 与 Activity 不是同一个 Window） */
+private fun findDialogWindow(view: View): Window? {
+    var parent: ViewParent? = view.parent
+    while (parent != null) {
+        if (parent is DialogWindowProvider) {
+            return try { parent.window } catch (_: Exception) { null }
+        }
+        parent = parent.parent
+    }
+    return null
 }

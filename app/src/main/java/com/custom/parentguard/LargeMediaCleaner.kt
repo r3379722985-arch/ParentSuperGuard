@@ -8,11 +8,21 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 
 enum class CleanMediaCategory {
     LARGE_VIDEO,
-    SCREENSHOT
+    SCREENSHOT,
+    DUPLICATE
 }
+
+data class DuplicateFileGroup(
+    val sha256: String,
+    val sizeBytes: Long,
+    val keeper: CleanMediaItem,
+    val duplicates: List<CleanMediaItem>
+)
 
 data class CleanMediaItem(
     val absolutePath: String,
@@ -26,6 +36,7 @@ data class CleanMediaItem(
 object LargeMediaCleaner {
 
     const val LARGE_VIDEO_MIN_BYTES = 50L * 1024L * 1024L
+    const val DUPLICATE_MIN_BYTES = 5L * 1024L * 1024L
 
     private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "mkv", "avi", "3gp", "webm", "flv")
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
@@ -131,6 +142,87 @@ object LargeMediaCleaner {
         found.values.sortedByDescending { it.lastModifiedMs }
     }
 
+
+    /** 纯函数：对同体积文件按内容哈希分组，每组保留最新修改的一份，其余作为可删重复副本 */
+    fun groupDuplicatesByHash(
+        items: List<CleanMediaItem>,
+        hashProvider: (CleanMediaItem) -> String?
+    ): List<DuplicateFileGroup> {
+        val bySize = items.groupBy { it.sizeBytes }.filterValues { it.size >= 2 }
+        val groups = mutableListOf<DuplicateFileGroup>()
+        for ((size, sameSizeList) in bySize) {
+            val byHash = LinkedHashMap<String, MutableList<CleanMediaItem>>()
+            for (item in sameSizeList) {
+                val h = hashProvider(item)?.takeIf { it.isNotBlank() } ?: continue
+                byHash.getOrPut(h) { mutableListOf() }.add(item)
+            }
+            for ((hash, list) in byHash) {
+                if (list.size >= 2) {
+                    val sorted = list.sortedByDescending { it.lastModifiedMs }
+                    groups.add(
+                        DuplicateFileGroup(
+                            sha256 = hash,
+                            sizeBytes = size,
+                            keeper = sorted.first(),
+                            duplicates = sorted.drop(1)
+                        )
+                    )
+                }
+            }
+        }
+        return groups.sortedByDescending { it.sizeBytes * it.duplicates.size }
+    }
+
+    private fun computeSha256(file: File): String? {
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(64 * 1024)
+            FileInputStream(file).use { fis ->
+                while (true) {
+                    val n = fis.read(buf)
+                    if (n <= 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            md.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun scanDuplicateLargeFiles(): List<DuplicateFileGroup> = withContext(Dispatchers.IO) {
+        val found = LinkedHashMap<String, CleanMediaItem>()
+        try {
+            val root = Environment.getExternalStorageDirectory()
+            if (!root.exists() || !root.canRead()) return@withContext emptyList()
+            for ((rel, hint) in VIDEO_DIRS) {
+                val dir = File(root, rel)
+                if (dir.exists() && dir.isDirectory && dir.canRead()) {
+                    walkFiles(dir, depth = 0, maxDepth = 2) { f ->
+                        val size = f.length().coerceAtLeast(0L)
+                        if (isLargeVideoCandidate(f.name, size, minBytes = DUPLICATE_MIN_BYTES)) {
+                            found.putIfAbsent(
+                                normalizePathKey(f),
+                                CleanMediaItem(
+                                    absolutePath = f.absolutePath,
+                                    fileName = f.name,
+                                    folderHint = hint,
+                                    sizeBytes = size,
+                                    lastModifiedMs = f.lastModified(),
+                                    category = CleanMediaCategory.DUPLICATE
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        groupDuplicatesByHash(found.values.toList()) { item ->
+            computeSha256(File(item.absolutePath))
+        }
+    }
+
     /** P3-1 纯函数：校验目标文件规范路径是否严格落在允许清理的白名单目录内（防止路径前缀碰撞如 Download vs Download2） */
     fun isPathWithinAllowedDirs(canonicalFilePath: String, allowedDirCanonicalPaths: List<String>): Boolean {
         val normFile = normalizePathKey(canonicalFilePath).replace('\\', '/')
@@ -193,7 +285,7 @@ object LargeMediaCleaner {
             val f = File(item.absolutePath)
             if (!f.exists()) return false
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-            val mime = if (item.category == CleanMediaCategory.LARGE_VIDEO) "video/*" else "image/*"
+            val mime = if (item.category == CleanMediaCategory.SCREENSHOT) "image/*" else "video/*"
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

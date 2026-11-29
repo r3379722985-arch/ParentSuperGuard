@@ -569,4 +569,37 @@ class IroncladWhitelistTest {
         assertFalse(LargeMediaCleaner.isPathWithinAllowedDirs("/storage/emulated/0/Download2/video.mp4", allowed))
         assertFalse(LargeMediaCleaner.isPathWithinAllowedDirs("/storage/emulated/0/DCIM/Camera/family.jpg", allowed))
     }
+
+    @Test
+    fun thirdPartyAccessibilityAuditFlagsUnknownButIgnoresSelfSystemAndCustomSafe() {
+        assertTrue(SecurityAuditTools.isSuspiciousThirdPartyAccessibility("com.unknown.spy", isSystemApp = false, selfPackage = selfPkg))
+        assertFalse(SecurityAuditTools.isSuspiciousThirdPartyAccessibility(selfPkg, isSystemApp = false, selfPackage = selfPkg))
+        assertFalse(SecurityAuditTools.isSuspiciousThirdPartyAccessibility("com.miui.accessibility", isSystemApp = true, selfPackage = selfPkg))
+        assertFalse(SecurityAuditTools.isSuspiciousThirdPartyAccessibility("li.songe.gkd", isSystemApp = false, selfPackage = selfPkg, customProtected = setOf("li.songe.gkd")))
+    }
+
+    @Test
+    fun defaultAppHijackAuditFlagsUnknownThirdPartyLauncherOrBrowser() {
+        assertTrue(SecurityAuditTools.isSuspiciousDefaultApp("com.fake.speedlauncher", isSystemApp = false, selfPackage = selfPkg))
+        assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("com.miui.home", isSystemApp = true, selfPackage = selfPkg))
+        assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("com.quark.browser", isSystemApp = false, selfPackage = selfPkg))
+        // 家人主动装的常见正规浏览器不算劫持，避免虚惊红警
+        assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("com.tencent.mtt", isSystemApp = false, selfPackage = selfPkg))
+        assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("org.mozilla.firefox", isSystemApp = false, selfPackage = selfPkg))
+        assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("android", isSystemApp = false, selfPackage = selfPkg))
+    }
+
+    @Test
+    fun duplicateFileGroupingKeepsNewestAndListsOlderCopies() {
+        val a = CleanMediaItem("/d/v1.mp4", "v1.mp4", "微信下载", 10_000_000L, 1000L, CleanMediaCategory.DUPLICATE)
+        val b = CleanMediaItem("/d/v2.mp4", "v2.mp4", "微信下载", 10_000_000L, 2000L, CleanMediaCategory.DUPLICATE)
+        val c = CleanMediaItem("/d/unique.mp4", "unique.mp4", "微信下载", 12_000_000L, 3000L, CleanMediaCategory.DUPLICATE)
+        val groups = LargeMediaCleaner.groupDuplicatesByHash(listOf(a, b, c)) {
+            if (it.sizeBytes == 10_000_000L) "same_hash_123" else "other_hash"
+        }
+        assertEquals(1, groups.size)
+        assertEquals("v2.mp4", groups[0].keeper.fileName)
+        assertEquals(1, groups[0].duplicates.size)
+        assertEquals("v1.mp4", groups[0].duplicates[0].fileName)
+    }
 }

@@ -169,6 +169,7 @@ object GuardStore {
     private const val K_HOME_ADDRESS = "family_home_address_v1"
     private const val K_WIFI_NAME = "family_wifi_name_v1"
     private const val K_WIFI_PASS = "family_wifi_pass_v1"
+    private const val K_MEDICAL_NOTE = "family_medical_note_v1"
 
     const val MAX_APPS_PER_BATCH = 20
     const val RECENTLY_CLEANED_TTL_MS = 10L * 60_000L
@@ -248,6 +249,9 @@ object GuardStore {
     private val _wifiPassword = MutableStateFlow("")
     val wifiPassword: StateFlow<String> = _wifiPassword.asStateFlow()
 
+    private val _medicalNote = MutableStateFlow("")
+    val medicalNote: StateFlow<String> = _medicalNote.asStateFlow()
+
     @Volatile private var hasLoadedOnce: Boolean = false
     @Volatile var queue: List<AppCacheCandidate> = emptyList(); private set
     @Volatile var queueIndex: Int = 0; private set
@@ -303,18 +307,27 @@ object GuardStore {
     }
 
 
-    fun saveFamilyInfoCard(context: Context, address: String, wifiName: String, wifiPassword: String) {
+    fun saveFamilyInfoCard(
+        context: Context,
+        address: String,
+        wifiName: String,
+        wifiPassword: String,
+        medicalNote: String = ""
+    ) {
         val safeAddr = address.trim().take(120)
         val safeWifi = wifiName.trim().take(48)
         val safePass = wifiPassword.trim().take(48)
+        val safeMed = medicalNote.trim().take(160)
         _homeAddress.value = safeAddr
         _wifiName.value = safeWifi
         _wifiPassword.value = safePass
+        _medicalNote.value = safeMed
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(K_HOME_ADDRESS, safeAddr)
                 .putString(K_WIFI_NAME, safeWifi)
                 .putString(K_WIFI_PASS, safePass)
+                .putString(K_MEDICAL_NOTE, safeMed)
                 .apply()
         } catch (_: Exception) {
         }
@@ -633,6 +646,7 @@ object GuardStore {
             _homeAddress.value = sp.getString(K_HOME_ADDRESS, "") ?: ""
             _wifiName.value = sp.getString(K_WIFI_NAME, "") ?: ""
             _wifiPassword.value = sp.getString(K_WIFI_PASS, "") ?: ""
+            _medicalNote.value = sp.getString(K_MEDICAL_NOTE, "") ?: ""
             _blockedCount.value = sp.getInt(K_BLOCKED, 0)
             val savedLogs = sp.getString(K_LOGS, "") ?: ""
             _blockLogs.value = savedLogs.split("\n").filter { it.isNotBlank() }.take(15)

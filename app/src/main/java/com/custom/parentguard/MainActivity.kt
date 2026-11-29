@@ -150,11 +150,14 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
     val homeAddress by GuardStore.homeAddress.collectAsState()
     val wifiName by GuardStore.wifiName.collectAsState()
     val wifiPassword by GuardStore.wifiPassword.collectAsState()
+    val medicalNote by GuardStore.medicalNote.collectAsState()
     val torchOn by FlashlightController.isOn.collectAsState()
     val externalAction by externalActionFlow.collectAsState()
 
     var snapshot by remember { mutableStateOf(GuardSnapshot()) }
     var batteryHealth by remember { mutableStateOf(ElderRescueTools.readBatteryHealth(context)) }
+    var thirdPartyA11y by remember { mutableStateOf<List<ThirdPartyAccessibilityItem>>(emptyList()) }
+    var defaultAppAudit by remember { mutableStateOf(DefaultAppAuditReport("", "系统默认", false, "", "系统默认", false)) }
     var networkDiagReport by remember { mutableStateOf<NetworkDiagReport?>(null) }
     var dndVolumeMessage by remember { mutableStateOf<String?>(null) }
     var showFamilyBigCard by rememberSaveable { mutableStateOf(false) }
@@ -221,6 +224,9 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
         if (selectedTab == 1) {
             while (true) {
                 batteryHealth = ElderRescueTools.readBatteryHealth(context)
+                val customLockedNow = GuardStore.customProtected.value
+                thirdPartyA11y = withContext(Dispatchers.IO) { SecurityAuditTools.scanThirdPartyAccessibilityServices(context, customLockedNow) }
+                defaultAppAudit = withContext(Dispatchers.IO) { SecurityAuditTools.auditDefaultApps(context, customLockedNow) }
                 delay(30_000L)
             }
         }
@@ -303,6 +309,9 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                 hasFilesPerm = hasExternalStorageAccess(context)
                 hasAdbSilent = SecureAccessibilityHelper.hasWriteSecureSettings(context)
                 batteryHealth = ElderRescueTools.readBatteryHealth(context)
+                val customLockedNow = GuardStore.customProtected.value
+                thirdPartyA11y = withContext(Dispatchers.IO) { SecurityAuditTools.scanThirdPartyAccessibilityServices(context, customLockedNow) }
+                defaultAppAudit = withContext(Dispatchers.IO) { SecurityAuditTools.auditDefaultApps(context, customLockedNow) }
                 cleanInSettings = CacheCleanAccessibilityService.isEnabledInSettings(context)
 
                 if (CacheCleanAccessibilityService.isServiceRunning() && !restrictedConfirmed) {
@@ -778,6 +787,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
             homeAddress = homeAddress,
             wifiName = wifiName,
             wifiPassword = wifiPassword,
+            medicalNote = medicalNote,
             hideChildTabOnHome = cfg.hideChildTabOnHome,
             onDismiss = { showFamilyBigCard = false }
         )
@@ -941,7 +951,10 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                     homeAddress = homeAddress,
                     wifiName = wifiName,
                     wifiPassword = wifiPassword,
+                    medicalNote = medicalNote,
                     batteryHealth = batteryHealth,
+                    thirdPartyA11y = thirdPartyA11y,
+                    defaultAppAudit = defaultAppAudit,
                     hasAdbSilent = hasAdbSilent,
                     scanning = scanning,
                     onOpenPermissionCenter = { showPermissionCenter = true },
