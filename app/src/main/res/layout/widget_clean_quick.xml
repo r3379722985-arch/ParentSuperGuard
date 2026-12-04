@@ -14,9 +14,9 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="手机安心清理"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
+        android:text="手机清理"
+        android:textColor="#181A1F"
+        android:textSize="17sp"
         android:textStyle="bold" />
 
     <TextView
@@ -26,8 +26,8 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="不删照片微信 · 点下面清理"
-        android:textColor="#FEF08A"
+        android:text="仅清缓存 · 不删照片和微信"
+        android:textColor="#5A606A"
         android:textSize="12.5sp" />
 
     <TextView
@@ -37,11 +37,11 @@
         android:layout_marginTop="10dp"
         android:background="@drawable/widget_btn_white"
         android:gravity="center"
-        android:paddingTop="9dp"
-        android:paddingBottom="9dp"
-        android:text="点这里 · 一键清理手机"
-        android:textColor="#15803D"
-        android:textSize="15sp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:text="一键清理"
+        android:textColor="#FFFFFF"
+        android:textSize="15.5sp"
         android:textStyle="bold" />
 
 </LinearLayout>

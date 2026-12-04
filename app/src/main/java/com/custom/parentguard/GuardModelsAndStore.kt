@@ -76,7 +76,7 @@ data class GuardConfig(
     val weeklyStorageReminder: Boolean = false,
     val voiceAnnounceOnFinish: Boolean = false,
     val captureTimeoutUiSnapshot: Boolean = false,
-    val hideChildTabOnHome: Boolean = false
+    val hideChildTabOnHome: Boolean = true
 )
 
 data class CleanRunState(
@@ -163,7 +163,7 @@ object GuardStore {
     private const val K_WEEKLY_REMIND = "weekly_storage_reminder_v1"
     private const val K_VOICE_ANNOUNCE = "voice_announce_finish_v1"
     private const val K_TIMEOUT_UI_SNAP = "capture_timeout_ui_snap_v1"
-    private const val K_HIDE_CHILD_TAB = "hide_child_tab_on_home_v1"
+    private const val K_HIDE_CHILD_TAB = "hide_child_tab_v9"
     private const val K_EMERGENCY_NAME = "emergency_contact_name_v1"
     private const val K_EMERGENCY_PHONE = "emergency_contact_phone_v1"
     private const val K_HOME_ADDRESS = "family_home_address_v1"
@@ -365,7 +365,7 @@ object GuardStore {
         if (!payload.emergencyPhone.isNullOrBlank()) {
             saveEmergencyContact(context, payload.emergencyName ?: "孩子", payload.emergencyPhone)
         }
-        val hideNote = if (nextCfg.hideChildTabOnHome) "（已同步隐身入口：主页连点顶部「手机安心清理」5 次进子女设置）" else ""
+        val hideNote = if (nextCfg.hideChildTabOnHome) "（已同步隐身入口：在主页最底部连点版本号 5 次进子女管理）" else ""
         return Pair(true, "导入成功！已合并 ${payload.customProtected.size} 项个人保护名单与核心设置。$hideNote")
     }
 
@@ -639,7 +639,7 @@ object GuardStore {
                 weeklyStorageReminder = sp.getBoolean(K_WEEKLY_REMIND, false),
                 voiceAnnounceOnFinish = sp.getBoolean(K_VOICE_ANNOUNCE, false),
                 captureTimeoutUiSnapshot = sp.getBoolean(K_TIMEOUT_UI_SNAP, false),
-                hideChildTabOnHome = sp.getBoolean(K_HIDE_CHILD_TAB, false)
+                hideChildTabOnHome = sp.getBoolean(K_HIDE_CHILD_TAB, true)
             )
             _emergencyName.value = (sp.getString(K_EMERGENCY_NAME, "孩子") ?: "孩子").ifBlank { "孩子" }
             _emergencyPhone.value = sp.getString(K_EMERGENCY_PHONE, "") ?: ""
@@ -909,7 +909,7 @@ object GuardStore {
                 "检查完成，这 $zeroInSession 个软件缓存已经很干净了$spaceNote，不用重复清理。"
             }
             else -> {
-                "本次未清出缓存（${zeroInSession} 个已为空、${skippedInSession} 个已保护跳过、${failedInSession} 个未命中按钮），可请孩子在「子女设置 → 诊断日志」查看原因。"
+                "本次未清出缓存（${zeroInSession} 个已为空、${skippedInSession} 个已保护跳过、${failedInSession} 个未命中按钮），可请孩子在「子女管理 → 设置 → 诊断日志」查看原因。"
             }
         }
     }

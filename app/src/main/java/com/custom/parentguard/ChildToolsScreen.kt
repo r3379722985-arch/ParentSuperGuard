@@ -12,6 +12,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -123,6 +126,7 @@ fun ChildToolsScreen(
     // 设锁成功后的一次性 8 位恢复码展示弹窗
     if (newlyGeneratedRecoveryCode != null) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { newlyGeneratedRecoveryCode = null },
             title = { Text("管理锁已开启 · 请记住找回方式", fontWeight = FontWeight.Bold) },
             text = {
@@ -130,26 +134,27 @@ fun ChildToolsScreen(
                     Text(
                         text = "以后如果忘记 4 位密码，可以直接在解锁框点「用手机锁屏密码解锁」一键关闭锁。",
                         fontSize = 14.sp,
-                        color = Color(0xFF334155)
+                        color = UiTokens.TextPrimary
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = "如果家长手机没设锁屏密码，请截图或抄下这组 8 位备用恢复码：",
                         fontSize = 13.5.sp,
-                        color = Color(0xFF475569)
+                        color = UiTokens.TextSecondary
                     )
                     Spacer(Modifier.height(8.dp))
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4))
+                        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
                     ) {
                         Text(
                             text = newlyGeneratedRecoveryCode ?: "",
                             modifier = Modifier.padding(14.dp),
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF15803D)
+                            color = UiTokens.BrandDark
                         )
                     }
                 }
@@ -164,6 +169,7 @@ fun ChildToolsScreen(
 
     if (showPinDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = {
                 showPinDialog = false
                 pinInput = ""
@@ -179,9 +185,9 @@ fun ChildToolsScreen(
             text = {
                 Column {
                     Text(
-                        text = "设置后进入「子女设置」需输 4 位数字密码（PBKDF2 加密 + 防穷举冷却），长辈主页一键清理永远免密。忘记时可用手机锁屏密码或恢复码找回。",
+                        text = "设置后进入「子女管理」需输 4 位数字密码（PBKDF2 加密 + 防穷举冷却），长辈主页一键清理永远免密。忘记时可用手机锁屏密码或恢复码找回。",
                         fontSize = 13.5.sp,
-                        color = Color(0xFF475569)
+                        color = UiTokens.TextSecondary
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -200,7 +206,7 @@ fun ChildToolsScreen(
                     )
                     if (pinError != null) {
                         Spacer(Modifier.height(6.dp))
-                        Text(pinError ?: "", fontSize = 12.5.sp, color = Color(0xFFDC2626))
+                        Text(pinError ?: "", fontSize = 12.5.sp, color = UiTokens.Danger)
                     }
                 }
             },
@@ -271,7 +277,7 @@ fun ChildToolsScreen(
                                 }
                             }
                         ) {
-                            Text("关闭锁", color = Color(0xFFDC2626))
+                            Text("关闭锁", color = UiTokens.Danger)
                         }
                     }
                     TextButton(
@@ -290,18 +296,19 @@ fun ChildToolsScreen(
 
     if (showHideTabConfirmDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { showHideTabConfirmDialog = false },
             title = { Text("开启「纯净隐身入口」？", fontWeight = FontWeight.Bold) },
             text = {
-                val baseHint = "开启后，长辈主页底部的「子女设置」按钮会完全隐藏，父母点不到任何复杂设置。\n\n" +
-                    "以后您想进入子女模式，只需在长辈主页顶部【连续点击标题「手机安心清理」5 次】即可进入！"
+                val baseHint = "开启后，长辈首页底部的「子女管理」按钮会完全隐藏，父母点不到任何复杂设置。\n\n" +
+                    "以后想进入子女管理，连点首页主卡片下方说明文字（或最底部版本号）5 次即可进入。"
                 val pinWarning = if (!hasAdminPin) {
-                    "\n\n⚠️ 提示：您尚未设置 4 位管理锁，强烈建议同时设锁，避免家长误连点 5 次进入后台。"
+                    "\n\n提示：您尚未设置 4 位管理锁，建议同时设锁，进一步防误触。"
                 } else ""
                 Text(
                     text = baseHint + pinWarning,
                     fontSize = 14.5.sp,
-                    color = Color(0xFF334155)
+                    color = UiTokens.TextPrimary
                 )
             },
             confirmButton = {
@@ -311,7 +318,7 @@ fun ChildToolsScreen(
                             showHideTabConfirmDialog = false
                             showPinDialog = true
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D))
+                        colors = ButtonDefaults.buttonColors(containerColor = UiTokens.BrandDark)
                     ) {
                         Text("先设锁再开启", color = Color.White, fontWeight = FontWeight.Bold)
                     }
@@ -320,9 +327,9 @@ fun ChildToolsScreen(
                         onClick = {
                             showHideTabConfirmDialog = false
                             GuardStore.saveConfig(context, GuardStore.config.value.copy(hideChildTabOnHome = true))
-                            GuardStore.postBanner("已开启隐身入口！记住：在长辈主页顶部连点「手机安心清理」5 次即可回来。")
+                            GuardStore.postBanner("已隐藏首页底栏。以后在首页最底部连点版本号 5 次即可进入子女管理。")
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D))
+                        colors = ButtonDefaults.buttonColors(containerColor = UiTokens.BrandDark)
                     ) {
                         Text("记住啦，开启隐身", color = Color.White, fontWeight = FontWeight.Bold)
                     }
@@ -335,10 +342,10 @@ fun ChildToolsScreen(
                             onClick = {
                                 showHideTabConfirmDialog = false
                                 GuardStore.saveConfig(context, GuardStore.config.value.copy(hideChildTabOnHome = true))
-                                GuardStore.postBanner("已开启隐身入口（无密码，5连点将弹确认框）；连点首页标题 5 次即可回来。")
+                                GuardStore.postBanner("已隐藏首页底栏（无密码，5 连点将弹确认框）；在首页最底部连点版本号 5 次即可回来。")
                             }
                         ) {
-                            Text("暂不设锁", color = Color(0xFF475569))
+                            Text("暂不设锁", color = UiTokens.TextSecondary)
                         }
                     }
                     TextButton(onClick = { showHideTabConfirmDialog = false }) { Text("取消") }
@@ -355,7 +362,7 @@ fun ChildToolsScreen(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFDCFCE7))
+                colors = CardDefaults.cardColors(containerColor = UiTokens.BrandSoft)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
@@ -366,95 +373,102 @@ fun ChildToolsScreen(
                         modifier = Modifier.weight(1f),
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF14532D)
+                        color = UiTokens.BrandDark
                     )
                     TextButton(onClick = { GuardStore.postBanner(null, clearCleanSummary = false) }) {
-                        Text("知道了", fontSize = 13.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                        Text("知道了", fontSize = 13.sp, color = UiTokens.BrandDark, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // 子女模式顶部专属导航栏（一键锁上交还长辈）
+        // 子女管理顶部原生栏（一键锁上交还长辈）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("🔧 子女管理中心", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                Text("子女管理", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                 val hasTopRisk = thirdPartyA11y.isNotEmpty() || snapshot.highRiskRemoteCount > 0 || defaultAppAudit.hasAnyHijack || snapshot.suspectRogueCount > 0
                 val riskSummary = when {
-                    thirdPartyA11y.isNotEmpty() -> "🚨 检测到 ${thirdPartyA11y.size} 个第三方软件开着无障碍，请进「反诈排查」核对"
-                    snapshot.highRiskRemoteCount > 0 -> "⚠️ 检测到 ${snapshot.highRiskRemoteCount} 个远控/屏幕共享软件，请进「反诈排查」核对"
-                    defaultAppAudit.hasAnyHijack -> "⚠️ 默认桌面或浏览器疑被第三方劫持，请进「反诈排查」核对"
+                    thirdPartyA11y.isNotEmpty() -> "检测到 ${thirdPartyA11y.size} 个第三方软件开着无障碍，请进「反诈」核对"
+                    snapshot.highRiskRemoteCount > 0 -> "检测到 ${snapshot.highRiskRemoteCount} 个远控/屏幕共享软件，请进「反诈」核对"
+                    defaultAppAudit.hasAnyHijack -> "默认桌面或浏览器疑被第三方劫持，请进「反诈」核对"
                     snapshot.suspectRogueCount > 0 -> "发现 ${snapshot.suspectRogueCount} 个疑似流氓马甲软件"
-                    else -> "配完点右侧锁上交还家长，长辈主页保持极简"
+                    else -> "调好后点右侧返回，长辈首页保持极简"
                 }
                 Text(
                     text = riskSummary,
-                    fontSize = 12.sp,
-                    color = if (hasTopRisk) Color(0xFFDC2626) else Color(0xFF64748B),
-                    fontWeight = if (thirdPartyA11y.isNotEmpty() || snapshot.highRiskRemoteCount > 0) FontWeight.Bold else FontWeight.Normal
+                    fontSize = 12.5.sp,
+                    color = if (hasTopRisk) UiTokens.Danger else UiTokens.TextSecondary,
+                    fontWeight = if (thirdPartyA11y.isNotEmpty() || snapshot.highRiskRemoteCount > 0) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Button(
                 onClick = onLockAndReturnToElder,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D)),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Brand),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text(if (hasAdminPin) "🔒 锁上交还" else "🏠 回长辈页", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Icon(
+                    painter = painterResource(if (hasAdminPin) R.drawable.ic_ui_lock else R.drawable.ic_ui_home),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(if (hasAdminPin) "锁上返回" else "回首页", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
 
-        // 4 分区紧凑切换栏（上下双行图标+文字，抗窄屏与长辈 1.3x 系统大字体不截断）
+        // 原生分段控制栏（体检 / 反诈 / 清理 / 设置，去 Emoji、清晰清爽）
         val antiScamAlertCount = snapshot.antiScamAlertCount + thirdPartyA11y.size + (if (defaultAppAudit.hasAnyHijack) 1 else 0)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 20.dp, vertical = 4.dp)
+                .background(UiTokens.NeutralWell, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             val tabs = listOf(
-                Triple(0, "🩺", "体检权限"),
-                Triple(1, "🛡️", if (antiScamAlertCount > 0) "反诈($antiScamAlertCount)" else "反诈排查"),
-                Triple(2, "🧹", "空间清理"),
-                Triple(3, "⚙️", "设置与锁")
+                0 to "体检",
+                1 to (if (antiScamAlertCount > 0) "反诈($antiScamAlertCount)" else "反诈"),
+                2 to "清理",
+                3 to "设置"
             )
-            tabs.forEach { (idx, emoji, label) ->
+            tabs.forEach { (idx, label) ->
                 val active = childSection == idx
                 val hasAlert = idx == 1 && antiScamAlertCount > 0
-                Button(
+                Surface(
                     onClick = { childSection = idx },
-                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = when {
-                            active && hasAlert -> Color(0xFFDC2626)
-                            active -> Color(0xFF15803D)
-                            hasAlert -> Color(0xFFFEE2E2)
-                            else -> Color.White
-                        }
-                    ),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 38.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    color = when {
+                        active && hasAlert -> UiTokens.Danger
+                        active -> UiTokens.CardBg
+                        hasAlert -> UiTokens.DangerSoft
+                        else -> Color.Transparent
+                    },
+                    border = if (active && !hasAlert) BorderStroke(1.dp, UiTokens.CardBorder) else null
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = emoji, fontSize = 15.sp)
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
                         Text(
                             text = label,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            fontWeight = if (active || hasAlert) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             color = when {
-                                active -> Color.White
-                                hasAlert -> Color(0xFFDC2626)
-                                else -> Color(0xFF334155)
+                                active && hasAlert -> Color.White
+                                active -> UiTokens.TextPrimary
+                                hasAlert -> UiTokens.Danger
+                                else -> UiTokens.TextSecondary
                             }
                         )
                     }
@@ -492,8 +506,9 @@ fun ChildToolsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onOpenPermissionCenter() },
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            shape = RoundedCornerShape(UiTokens.CardRadius),
+            colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(
@@ -505,10 +520,10 @@ fun ChildToolsScreen(
                         text = "一站式权限配置中心 (${permSnapshot.readyCount}/4)",
                         fontSize = 16.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0F172A),
+                        color = UiTokens.TextPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                    Text("去配置 ›", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                    Text("去配置 ›", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = UiTokens.AccentBlue)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -534,8 +549,9 @@ fun ChildToolsScreen(
         val checklistDoneCount = checklistDoneIds.size.coerceAtMost(checklistTotal)
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            shape = RoundedCornerShape(UiTokens.CardRadius),
+            colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(
@@ -544,8 +560,8 @@ fun ChildToolsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("子女 3 分钟防坑体检清单 ($checklistDoneCount/$checklistTotal)", fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                        Text("零耗电、零银行风控，设完打勾一劳永逸", fontSize = 13.sp, color = Color(0xFF64748B))
+                        Text("子女 3 分钟防坑体检清单 ($checklistDoneCount/$checklistTotal)", fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                        Text("零耗电、零银行风控，设完打勾一劳永逸", fontSize = 13.sp, color = UiTokens.TextSecondary)
                     }
                     TextButton(onClick = { showChecklist = !showChecklist }) {
                         Text(if (showChecklist) "收起" else "展开", fontWeight = FontWeight.Bold)
@@ -567,7 +583,7 @@ fun ChildToolsScreen(
                             }
                         }
                     )
-                    HorizontalDivider(color = Color(0xFFF1F5F9))
+                    HorizontalDivider(color = UiTokens.Divider)
 
                     AntiPitfallCheckItem(
                         checked = "screen_timeout" in checklistDoneIds,
@@ -579,7 +595,7 @@ fun ChildToolsScreen(
                             try { context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } catch (_: Exception) {}
                         }
                     )
-                    HorizontalDivider(color = Color(0xFFF1F5F9))
+                    HorizontalDivider(color = UiTokens.Divider)
 
                     AntiPitfallCheckItem(
                         checked = "lock_desktop" in checklistDoneIds,
@@ -594,7 +610,7 @@ fun ChildToolsScreen(
                             }
                         }
                     )
-                    HorizontalDivider(color = Color(0xFFF1F5F9))
+                    HorizontalDivider(color = UiTokens.Divider)
 
                     AntiPitfallCheckItem(
                         checked = "shake_ads" in checklistDoneIds,
@@ -606,7 +622,7 @@ fun ChildToolsScreen(
                             try { context.startActivity(Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)) } catch (_: Exception) {}
                         }
                     )
-                    HorizontalDivider(color = Color(0xFFF1F5F9))
+                    HorizontalDivider(color = UiTokens.Divider)
 
                     AntiPitfallCheckItem(
                         checked = "overseas_calls" in checklistDoneIds,
@@ -658,8 +674,9 @@ fun ChildToolsScreen(
         val auditDateFmt = remember { SimpleDateFormat("MM-dd", Locale.CHINA) }
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            shape = RoundedCornerShape(UiTokens.CardRadius),
+            colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(
@@ -668,8 +685,8 @@ fun ChildToolsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("已装软件排查（共 ${snapshot.auditedApps.size} 个 · 疑似流氓 ${snapshot.suspectRogueCount} 个）", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                        Text("支持按名称搜索，可核对银行保护、标记子女自用或卸载流氓马甲", fontSize = 12.5.sp, color = Color(0xFF64748B))
+                        Text("已装软件排查（共 ${snapshot.auditedApps.size} 个 · 疑似流氓 ${snapshot.suspectRogueCount} 个）", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                        Text("支持按名称搜索，可核对银行保护、标记子女自用或卸载流氓马甲", fontSize = 12.5.sp, color = UiTokens.TextSecondary)
                     }
                     TextButton(onClick = { showAppAudit = !showAppAudit }) {
                         Text(if (showAppAudit) "收起" else "展开", fontWeight = FontWeight.Bold)
@@ -700,7 +717,7 @@ fun ChildToolsScreen(
                         }
                     }
                     if (filteredApps.isEmpty()) {
-                        Text("没有匹配「$appAuditQuery」的已装软件。", fontSize = 13.5.sp, color = Color(0xFF64748B))
+                        Text("没有匹配「$appAuditQuery」的已装软件。", fontSize = 13.5.sp, color = UiTokens.TextSecondary)
                     } else {
                         val visibleAudits = if (expandAllAudit || q.isNotEmpty()) filteredApps else filteredApps.take(AUDIT_VISIBLE_LIMIT)
                         visibleAudits.forEach { app ->
@@ -710,10 +727,10 @@ fun ChildToolsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(app.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                    Text(app.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                                     Text(
                                         text = when {
-                                            app.isHighRiskRemote -> "⚠️ 高危远控/屏幕共享（非子女亲装请卸载）$dateTag"
+                                            app.isHighRiskRemote -> "高危远控/屏幕共享（非子女亲装请卸载）$dateTag"
                                             app.isBuiltInStrict -> "铁壁保护（微信/银行/反诈/相册）$dateTag"
                                             app.isCustomLocked -> "已手动加保护（不自动清理）$dateTag"
                                             app.isTrustedRegular -> "正规常用软件（安全，可清缓存）$dateTag"
@@ -722,9 +739,9 @@ fun ChildToolsScreen(
                                         },
                                         fontSize = 12.5.sp,
                                         color = when {
-                                            app.isHighRiskRemote || app.isSuspectRogue -> Color(0xFFDC2626)
-                                            app.isStrictProtected || app.isTrustedRegular -> Color(0xFF15803D)
-                                            else -> Color(0xFF475569)
+                                            app.isHighRiskRemote || app.isSuspectRogue -> UiTokens.Danger
+                                            app.isStrictProtected || app.isTrustedRegular -> UiTokens.BrandDark
+                                            else -> UiTokens.TextSecondary
                                         },
                                         fontWeight = if (app.isHighRiskRemote) FontWeight.Bold else FontWeight.Normal
                                     )
@@ -737,7 +754,7 @@ fun ChildToolsScreen(
                                             onRefresh()
                                         }
                                     ) {
-                                        Text("解除保护", fontSize = 13.sp, color = Color(0xFF2563EB))
+                                        Text("解除保护", fontSize = 13.sp, color = UiTokens.AccentBlue)
                                     }
                                 } else if (!app.isBuiltInStrict && !app.isTrustedRegular) {
                                     OutlinedButton(
@@ -750,11 +767,11 @@ fun ChildToolsScreen(
                                         },
                                         shape = RoundedCornerShape(10.dp)
                                     ) {
-                                        Text("卸载", fontSize = 13.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                                        Text("卸载", fontSize = 13.sp, color = UiTokens.Danger, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
-                            HorizontalDivider(color = Color(0xFFF1F5F9))
+                            HorizontalDivider(color = UiTokens.Divider)
                         }
                         if (q.isEmpty() && filteredApps.size > AUDIT_VISIBLE_LIMIT) {
                             TextButton(
@@ -783,8 +800,9 @@ fun ChildToolsScreen(
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            shape = RoundedCornerShape(UiTokens.CardRadius),
+            colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(
@@ -793,8 +811,8 @@ fun ChildToolsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("通知栏垃圾大扫除（建议关 ${highSpamNotifs.size} 个）", fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                        Text("已自动保护微信/银行/反诈/外卖/快递/医院挂号", fontSize = 13.sp, color = Color(0xFF64748B))
+                        Text("通知栏垃圾大扫除（建议关 ${highSpamNotifs.size} 个）", fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                        Text("已自动保护微信/银行/反诈/外卖/快递/医院挂号", fontSize = 13.sp, color = UiTokens.TextSecondary)
                     }
                     TextButton(onClick = { showNotificationCleaner = !showNotificationCleaner }) {
                         Text(if (showNotificationCleaner) "收起" else "去关", fontWeight = FontWeight.Bold)
@@ -803,7 +821,7 @@ fun ChildToolsScreen(
                 if (showNotificationCleaner) {
                     Spacer(Modifier.height(8.dp))
                     if (highSpamNotifs.isEmpty()) {
-                        Text("未发现高发广告推送大户，通知栏很清爽。", fontSize = 14.sp, color = Color(0xFF15803D))
+                        Text("未发现高发广告推送大户，通知栏很清爽。", fontSize = 14.sp, color = UiTokens.BrandDark)
                     } else {
                         val visibleHigh = if (expandAllHighSpamNotifs) highSpamNotifs else highSpamNotifs.take(10)
                         visibleHigh.forEach { item ->
@@ -814,7 +832,7 @@ fun ChildToolsScreen(
                                 onToggleHandled = { GuardStore.toggleNotificationHandled(context, item.packageName) },
                                 onOpenSettings = { openNotificationSettingsForApp(item.packageName) }
                             )
-                            HorizontalDivider(color = Color(0xFFF1F5F9))
+                            HorizontalDivider(color = UiTokens.Divider)
                         }
                         if (highSpamNotifs.size > 10) {
                             TextButton(
@@ -840,7 +858,7 @@ fun ChildToolsScreen(
                             Text(
                                 text = if (showOtherNormalNotifs) "收起其它普通软件" else "查看其它普通软件（不推荐关，共 ${otherNormalNotifs.size} 个）",
                                 fontSize = 13.sp,
-                                color = Color(0xFF475569)
+                                color = UiTokens.TextSecondary
                             )
                         }
                         if (showOtherNormalNotifs) {
@@ -854,7 +872,7 @@ fun ChildToolsScreen(
                                     onToggleHandled = { GuardStore.toggleNotificationHandled(context, item.packageName) },
                                     onOpenSettings = { openNotificationSettingsForApp(item.packageName) }
                                 )
-                                HorizontalDivider(color = Color(0xFFF1F5F9))
+                                HorizontalDivider(color = UiTokens.Divider)
                             }
                             if (otherNormalNotifs.size > 15) {
                                 TextButton(
@@ -877,14 +895,15 @@ fun ChildToolsScreen(
             Spacer(Modifier.height(14.dp))
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
+                shape = RoundedCornerShape(UiTokens.CardRadius),
+                colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
             ) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("最近拦截记录（已持久化保存）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text("最近拦截记录（已持久化保存）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                     Spacer(Modifier.height(6.dp))
                     blockLogs.forEach { item ->
-                        Text("• $item", fontSize = 14.sp, color = Color(0xFF334155), modifier = Modifier.padding(vertical = 2.dp))
+                        Text("• $item", fontSize = 14.sp, color = UiTokens.TextPrimary, modifier = Modifier.padding(vertical = 2.dp))
                     }
                 }
             }
@@ -896,8 +915,9 @@ fun ChildToolsScreen(
         // 5. 高缓存软件手动去清理 + 一键加保护
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            shape = RoundedCornerShape(UiTokens.CardRadius),
+            colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(
@@ -906,8 +926,8 @@ fun ChildToolsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("高缓存软件排行（手动清理 / 加保护）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                        Text("不想清理某个软件可点「加保护」锁进个人白名单", fontSize = 13.sp, color = Color(0xFF64748B))
+                        Text("高缓存软件排行（手动清理 / 加保护）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                        Text("不想清理某个软件可点「加保护」锁进个人白名单", fontSize = 13.sp, color = UiTokens.TextSecondary)
                     }
                     TextButton(onClick = { showHighCacheList = !showHighCacheList }) {
                         Text(if (showHighCacheList) "收起" else "查看(${snapshot.cacheCandidates.size})", fontWeight = FontWeight.Bold)
@@ -916,15 +936,15 @@ fun ChildToolsScreen(
                 if (showHighCacheList) {
                     Spacer(Modifier.height(8.dp))
                     if (!snapshot.hasUsagePermission) {
-                        Text("请先在「体检权限 → 一站式权限配置中心」开启使用情况权限。", fontSize = 14.sp, color = Color(0xFF9A3412))
+                        Text("请先在「体检权限 → 一站式权限配置中心」开启使用情况权限。", fontSize = 14.sp, color = UiTokens.Warn)
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(onClick = onOpenPermissionCenter, shape = RoundedCornerShape(10.dp)) {
-                            Text("去开启权限", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                            Text("去开启权限", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.AccentBlue)
                         }
                     } else if (snapshot.cacheCandidates.isEmpty()) {
                         Text(
                             text = if (scanning) "扫描中..." else "目前非常干净，没有大于 5MB 缓存的软件！",
-                            fontSize = 14.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.SemiBold
+                            fontSize = 14.5.sp, color = UiTokens.BrandDark, fontWeight = FontWeight.SemiBold
                         )
                     } else {
                         val visibleCaches = if (expandAllHighCache) snapshot.cacheCandidates else snapshot.cacheCandidates.take(15)
@@ -934,10 +954,10 @@ fun ChildToolsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(app.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                    Text(app.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                                     Text(
                                         text = "缓存约 ${SystemScanner.formatBytes(app.cacheBytes)}",
-                                        fontSize = 13.sp, color = Color(0xFFEA580C), fontWeight = FontWeight.SemiBold
+                                        fontSize = 13.sp, color = UiTokens.Warn, fontWeight = FontWeight.SemiBold
                                     )
                                 }
                                 TextButton(
@@ -947,7 +967,7 @@ fun ChildToolsScreen(
                                         onRefresh()
                                     }
                                 ) {
-                                    Text("加保护", fontSize = 13.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                                    Text("加保护", fontSize = 13.sp, color = UiTokens.BrandDark, fontWeight = FontWeight.Bold)
                                 }
                                 Button(
                                     onClick = {
@@ -958,12 +978,12 @@ fun ChildToolsScreen(
                                         } catch (_: Exception) {}
                                     },
                                     shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.AccentBlue)
                                 ) {
                                     Text("去清理", fontSize = 13.5.sp, color = Color.White)
                                 }
                             }
-                            HorizontalDivider(color = Color(0xFFF1F5F9))
+                            HorizontalDivider(color = UiTokens.Divider)
                         }
                         if (snapshot.cacheCandidates.size > 15) {
                             TextButton(
@@ -992,20 +1012,17 @@ fun ChildToolsScreen(
 
             else -> {
         // ==================== 分区 3：设置、隐身锁、大字卡与诊断 ====================
-        UpdateEntryCard()
-
-        Spacer(Modifier.height(14.dp))
-
-        // 隐身入口模式（防长辈误触子女设置）
+        // 隐身入口模式（防长辈误触子女管理）
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            shape = RoundedCornerShape(UiTokens.CardRadius),
+            colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
         ) {
             Column(Modifier.padding(16.dp)) {
                 GuardRow(
-                    "🙈 隐藏主页底部「子女设置」入口（纯净防误触）",
-                    if (cfg.hideChildTabOnHome) "已开启：长辈主页隐藏底部栏；以后在主页顶部连点标题「手机安心清理」5 次即可重新进入！"
+                    "隐藏首页底部「子女管理」入口（推荐）",
+                    if (cfg.hideChildTabOnHome) "已隐藏底栏：长辈首页无管理入口。以后连点首页主卡片说明区或底部版本号 5 次（或系统「应用信息 → 应用内设置」）即可进入"
                     else "开启后长辈主页只留清理与救急按钮，彻底防止父母误点进管理后台",
                     cfg.hideChildTabOnHome
                 ) { wantHide ->
@@ -1013,7 +1030,7 @@ fun ChildToolsScreen(
                         showHideTabConfirmDialog = true
                     } else {
                         GuardStore.saveConfig(context, GuardStore.config.value.copy(hideChildTabOnHome = false))
-                        GuardStore.postBanner("已恢复主页底部的「子女设置」入口按钮。")
+                        GuardStore.postBanner("已恢复首页底部的「子女管理」入口按钮。")
                     }
                 }
             }
@@ -1024,19 +1041,20 @@ fun ChildToolsScreen(
         // 7. 可选 4 位子女管理锁 + 拦截日志
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            shape = RoundedCornerShape(UiTokens.CardRadius),
+            colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text("子女管理锁（4位密码，支持锁屏找回）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text("子女管理锁（4位密码，支持锁屏找回）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                     Text(
                         text = if (hasAdminPin) "已开启：切回主页自动上锁；忘记密码可用手机锁屏密码或恢复码找回。" else "未开启：可设 4 位密码防家长手滑误改设置。",
                         fontSize = 13.sp,
-                        color = Color(0xFF475569)
+                        color = UiTokens.TextSecondary
                     )
                 }
                 OutlinedButton(
@@ -1053,11 +1071,12 @@ fun ChildToolsScreen(
         // 4. 清理策略与防流氓规则开关
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            shape = RoundedCornerShape(UiTokens.CardRadius),
+            colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
         ) {
             Column(Modifier.padding(16.dp)) {
-                Text("清理与防流氓规则开关", fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                Text("清理与防流氓规则开关", fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                 Spacer(Modifier.height(8.dp))
 
                 GuardRow(
@@ -1066,7 +1085,7 @@ fun ChildToolsScreen(
                     cfg.autoDisableCleanAccessibility
                 ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(autoDisableCleanAccessibility = it)) }
 
-                HorizontalDivider(color = Color(0xFFE2E8F0))
+                HorizontalDivider(color = UiTokens.CardBorder)
 
                 GuardRow(
                     "清理缓存时顺便强停多余后台",
@@ -1074,7 +1093,7 @@ fun ChildToolsScreen(
                     cfg.alsoForceStopOnClean
                 ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(alsoForceStopOnClean = it)) }
 
-                HorizontalDivider(color = Color(0xFFE2E8F0))
+                HorizontalDivider(color = UiTokens.CardBorder)
 
                 GuardRow(
                     "拦截高风险/未知来源安装包弹窗（需开常驻）",
@@ -1082,7 +1101,7 @@ fun ChildToolsScreen(
                     cfg.blockHighRiskInstall
                 ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(blockHighRiskInstall = it)) }
 
-                HorizontalDivider(color = Color(0xFFE2E8F0))
+                HorizontalDivider(color = UiTokens.CardBorder)
 
                 GuardRow(
                     "拦截快应用广告与流氓马甲乱跳（需开常驻）",
@@ -1090,7 +1109,7 @@ fun ChildToolsScreen(
                     cfg.blockQuickAppPopup && cfg.blockRogueAppJump
                 ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(blockQuickAppPopup = it, blockRogueAppJump = it)) }
 
-                HorizontalDivider(color = Color(0xFFE2E8F0))
+                HorizontalDivider(color = UiTokens.CardBorder)
 
                 GuardRow(
                     "清理完成大白话语音播报（离线）",
@@ -1101,7 +1120,7 @@ fun ChildToolsScreen(
                     if (it) ElderVoiceHelper.speakNow(context, "语音播报已开启，以后清理完成会提醒您。")
                 }
 
-                HorizontalDivider(color = Color(0xFFE2E8F0))
+                HorizontalDivider(color = UiTokens.CardBorder)
 
                 var pendingTestReminder by remember { mutableStateOf(false) }
 
@@ -1169,7 +1188,7 @@ fun ChildToolsScreen(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("立即试一下提醒（发一条测试通知）", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F766E))
+                    Text("立即试一下提醒（发一条测试通知）", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.BrandDark)
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -1190,7 +1209,7 @@ fun ChildToolsScreen(
                         text = if (isGuardPaused) "当前已暂停拦截 · 点此立即恢复" else "暂停防流氓拦截 10 分钟（方便子女装软件）",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFEA580C)
+                        color = UiTokens.Warn
                     )
                 }
             }
@@ -1222,11 +1241,29 @@ fun ChildToolsScreen(
 
         Spacer(Modifier.height(14.dp))
 
+        UpdateEntryCard()
+
+        Spacer(Modifier.height(14.dp))
+
         VersionInfoCard(rom = rom)
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
+        OutlinedButton(
+            onClick = onLockAndReturnToElder,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, UiTokens.CardBorder)
+        ) {
+            Text(
+                text = if (hasAdminPin) "锁上并返回长辈首页" else "返回长辈首页",
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.BrandDark
+            )
+        }
+        Spacer(Modifier.height(44.dp))
         }
     }
 }
@@ -1249,9 +1286,9 @@ private fun NotificationCleanerRow(
         else -> "普通第三方软件（按需处理）"
     }
     val statusColor = when {
-        isDone -> Color(0xFF15803D)
-        item.isHighSpam -> Color(0xFFEA580C)
-        else -> Color(0xFF64748B)
+        isDone -> UiTokens.BrandDark
+        item.isHighSpam -> UiTokens.Warn
+        else -> UiTokens.TextSecondary
     }
 
     Row(
@@ -1263,7 +1300,7 @@ private fun NotificationCleanerRow(
                 .weight(1f)
                 .clickable(enabled = !isSysDisabled) { onToggleHandled() }
         ) {
-            Text(item.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+            Text(item.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
             Text(text = statusText, fontSize = 12.5.sp, color = statusColor, fontWeight = if (isDone) FontWeight.SemiBold else FontWeight.Normal)
         }
         Spacer(Modifier.width(8.dp))
@@ -1273,14 +1310,14 @@ private fun NotificationCleanerRow(
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             ) {
-                Text("复查", fontSize = 13.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                Text("复查", fontSize = 13.sp, color = UiTokens.BrandDark, fontWeight = FontWeight.Bold)
             }
         } else {
             Button(
                 onClick = onOpenSettings,
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (emphasizeAction) Color(0xFFEA580C) else Color(0xFF64748B)
+                    containerColor = if (emphasizeAction) UiTokens.Warn else UiTokens.TextSecondary
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
@@ -1309,13 +1346,13 @@ private fun AntiPitfallCheckItem(
                 text = title,
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (checked) Color(0xFF15803D) else Color(0xFF0F172A)
+                color = if (checked) UiTokens.BrandDark else UiTokens.TextPrimary
             )
-            Text(desc, fontSize = 12.5.sp, color = Color(0xFF475569))
+            Text(desc, fontSize = 12.5.sp, color = UiTokens.TextSecondary)
         }
         if (actionText != null) {
             TextButton(onClick = onAction) {
-                Text(actionText, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                Text(actionText, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = UiTokens.AccentBlue)
             }
         }
     }
@@ -1333,8 +1370,9 @@ private fun DiagLogCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -1343,11 +1381,11 @@ private fun DiagLogCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("清缓存诊断日志（离线排错）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text("清缓存诊断日志（离线排错）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                     Text(
                         text = lastRunDiagLine ?: "纯本地记录每步点击与耗时，出问题导出发出来一眼定位",
                         fontSize = 12.5.sp,
-                        color = if (lastRunDiagLine != null) Color(0xFF15803D) else Color(0xFF64748B),
+                        color = if (lastRunDiagLine != null) UiTokens.BrandDark else UiTokens.TextSecondary,
                         fontWeight = if (lastRunDiagLine != null) FontWeight.SemiBold else FontWeight.Normal
                     )
                 }
@@ -1389,7 +1427,7 @@ private fun DiagLogExpandedBody(
         cfg.exportDiagToDownload
     ) { GuardStore.saveConfig(context, GuardStore.config.value.copy(exportDiagToDownload = it)) }
 
-    HorizontalDivider(color = Color(0xFFE2E8F0))
+    HorizontalDivider(color = UiTokens.CardBorder)
 
     GuardRow(
         "超时抓拍设置页按钮摘要（免 ADB 适配新机型）",
@@ -1415,7 +1453,7 @@ private fun DiagLogExpandedBody(
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(10.dp)
         ) {
-            Text("导出文件", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+            Text("导出文件", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = UiTokens.BrandDark)
         }
         TextButton(
             onClick = {
@@ -1423,7 +1461,7 @@ private fun DiagLogExpandedBody(
                 GuardStore.postBanner("已清空诊断日志。")
             }
         ) {
-            Text("清空", fontSize = 13.sp, color = Color(0xFFDC2626))
+            Text("清空", fontSize = 13.sp, color = UiTokens.Danger)
         }
     }
 
@@ -1431,7 +1469,7 @@ private fun DiagLogExpandedBody(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC))
+        colors = CardDefaults.cardColors(containerColor = UiTokens.PageBg)
     ) {
         val preview = if (diagLines.isEmpty()) {
             "暂无日志，执行一次清理后会记录每一步状态。"
@@ -1442,7 +1480,7 @@ private fun DiagLogExpandedBody(
             text = preview,
             modifier = Modifier.padding(12.dp),
             fontSize = 11.5.sp,
-            color = Color(0xFF334155)
+            color = UiTokens.TextPrimary
         )
     }
 }
@@ -1455,29 +1493,30 @@ private fun VersionInfoCard(rom: RomFamily) {
         try {
             val pi = context.packageManager.getPackageInfo(context.packageName, 0)
             val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
-            Pair(pi.versionName ?: "8.2", code)
+            Pair(pi.versionName ?: "9.2", code)
         } catch (_: Exception) {
-            Pair("8.2", 0L)
+            Pair("9.2", 0L)
         }
     }
     val summaryText = "安心超级卫士 v$verName (code=$verCode) · ${rom.displayName} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                Text("版本信息 · v$verName (Build $verCode)", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                Text("版本信息 · v$verName (Build $verCode)", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "${rom.displayName} · Android ${Build.VERSION.RELEASE} · 零联网开源版",
                     fontSize = 12.5.sp,
-                    color = Color(0xFF64748B)
+                    color = UiTokens.TextSecondary
                 )
             }
             OutlinedButton(
@@ -1504,8 +1543,9 @@ private fun SilentCleanAndWidgetCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -1513,12 +1553,12 @@ private fun SilentCleanAndWidgetCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("⚡ 终极省心：无感清理 + 桌面组件", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A), modifier = Modifier.weight(1f))
+                Text("无感清理与桌面组件", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary, modifier = Modifier.weight(1f))
                 Text(
                     text = if (hasAdbSilent) "✓ 无感已激活" else "未授权",
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (hasAdbSilent) Color(0xFF15803D) else Color(0xFF64748B)
+                    color = if (hasAdbSilent) UiTokens.BrandDark else UiTokens.TextSecondary
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -1529,7 +1569,7 @@ private fun SilentCleanAndWidgetCard(
                     "手机插一次电脑跑完下面这行 ADB 命令（免 Root、重启不失效），即可实现清理前静默开无障碍、清完静默关，家长再也不用看 10 秒警告！"
                 },
                 fontSize = 13.sp,
-                color = Color(0xFF475569)
+                color = UiTokens.TextSecondary
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1542,7 +1582,7 @@ private fun SilentCleanAndWidgetCard(
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("复制 ADB 命令", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                    Text("复制 ADB 命令", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = UiTokens.AccentBlue)
                 }
                 Button(
                     onClick = {
@@ -1562,7 +1602,7 @@ private fun SilentCleanAndWidgetCard(
                     },
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D))
+                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.BrandDark)
                 ) {
                     Text("加到桌面首页", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
@@ -1610,6 +1650,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
         } else ""
 
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { showConfirmDelete = false },
             title = { Text("确认删除选中的 ${selectedItems.size} 个旧安装包？", fontWeight = FontWeight.Bold) },
             text = {
@@ -1617,17 +1658,17 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                     Text(
                         text = "共释放 ${SystemScanner.formatBytes(selectedTotalBytes)}（不会卸载已装好的软件，绝不碰照片和微信聊天）。",
                         fontSize = 13.5.sp,
-                        color = Color(0xFF334155)
+                        color = UiTokens.TextPrimary
                     )
                     if (dateRangeLine.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        Text(dateRangeLine, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF475569))
+                        Text(dateRangeLine, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = UiTokens.TextSecondary)
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = previewNames + moreSuffix,
                         fontSize = 12.5.sp,
-                        color = Color(0xFF0F172A)
+                        color = UiTokens.TextPrimary
                     )
                 }
             },
@@ -1650,7 +1691,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                             onRefresh()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Danger)
                 ) {
                     Text("确认删除", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -1663,8 +1704,9 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -1673,8 +1715,8 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("📦 残留 .apk 安装包专项清理", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                    Text("只扫描系统下载、微信下载与浏览器下载目录中的 .apk，绝不碰照片和文档", fontSize = 13.sp, color = Color(0xFF64748B))
+                    Text("残留安装包（.apk）清理", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                    Text("只扫描系统下载、微信下载与浏览器下载目录中的 .apk，绝不碰照片和文档", fontSize = 13.sp, color = UiTokens.TextSecondary)
                 }
                 TextButton(
                     onClick = {
@@ -1688,9 +1730,9 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
             if (expanded) {
                 Spacer(Modifier.height(8.dp))
                 if (scanningApks) {
-                    Text("正在扫描下载目录中的旧安装包...", fontSize = 14.sp, color = Color(0xFF475569))
+                    Text("正在扫描下载目录中的旧安装包...", fontSize = 14.sp, color = UiTokens.TextSecondary)
                 } else if (apkList.isEmpty()) {
-                    Text("没有发现残留的 .apk 安装包（需在权限中心开启文件清理权限才可扫描下载目录）。", fontSize = 13.5.sp, color = Color(0xFF15803D))
+                    Text("没有发现残留的 .apk 安装包（需在权限中心开启文件清理权限才可扫描下载目录）。", fontSize = 13.5.sp, color = UiTokens.BrandDark)
                 } else {
                     val visibleApks = if (expandAllApks) apkList else apkList.take(APK_VISIBLE_LIMIT)
                     val visiblePathSet = visibleApks.map { it.absolutePath }.toSet()
@@ -1705,7 +1747,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                         Text(
                             text = "按时间从新到旧排序（共 ${apkList.size} 个，已选 ${selectedPaths.size} 个）",
                             fontSize = 12.5.sp,
-                            color = Color(0xFF64748B)
+                            color = UiTokens.TextSecondary
                         )
                         TextButton(
                             onClick = {
@@ -1734,15 +1776,15 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                                 }
                             )
                             Column(Modifier.weight(1f)) {
-                                Text(item.fileName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                Text(item.fileName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                                 Text(
                                     text = "${item.folderHint} · ${SystemScanner.formatBytes(item.sizeBytes)}$dateLabel",
                                     fontSize = 12.5.sp,
-                                    color = Color(0xFF64748B)
+                                    color = UiTokens.TextSecondary
                                 )
                             }
                         }
-                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                        HorizontalDivider(color = UiTokens.Divider)
                     }
                     if (apkList.size > APK_VISIBLE_LIMIT) {
                         TextButton(
@@ -1769,7 +1811,7 @@ private fun ApkResidueCleanerCard(onRefresh: () -> Unit) {
                             onClick = { showConfirmDelete = true },
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                            colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Danger)
                         ) {
                             Text(
                                 text = if (selectedPaths.isEmpty()) "请先勾选要删的安装包" else "删除选中的 ${selectedPaths.size} 个（${SystemScanner.formatBytes(totalSize)}）",
@@ -1797,11 +1839,12 @@ private fun EmergencyContactCard(
 
     if (showDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { showDialog = false },
             title = { Text("设置长辈紧急联系号码", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text("设置后，长辈主页「防诈骗急救」卡片会出现一键打给您的按钮（仅调起系统拨号盘，不申请通话和通讯录权限）。", fontSize = 13.5.sp, color = Color(0xFF475569))
+                    Text("设置后，长辈主页「防诈骗急救」卡片会出现一键打给您的按钮（仅调起系统拨号盘，不申请通话和通讯录权限）。", fontSize = 13.5.sp, color = UiTokens.TextSecondary)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = nameInput,
@@ -1838,19 +1881,20 @@ private fun EmergencyContactCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                Text("🚨 主页防诈骗一键联系孩子", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                Text("紧急联系孩子号码", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                 Text(
                     text = if (currentPhone.isNotBlank()) "当前已设：打给$currentName ($currentPhone)" else "未设置：设好后家长遇到可疑电话可一键打给您核实",
                     fontSize = 13.sp,
-                    color = Color(0xFF475569)
+                    color = UiTokens.TextSecondary
                 )
             }
             OutlinedButton(
@@ -1876,6 +1920,7 @@ private fun WhitelistBackupCard(onRefresh: () -> Unit) {
 
     if (showImportDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = {
                 showImportDialog = false
                 importErr = null
@@ -1883,7 +1928,7 @@ private fun WhitelistBackupCard(onRefresh: () -> Unit) {
             title = { Text("导入白名单与配置备份", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text("粘贴从另一台手机导出的 JSON 文本，将自动合并个人保护名单与核心开关（不会覆盖内置铁壁白名单）。", fontSize = 13.sp, color = Color(0xFF475569))
+                    Text("粘贴从另一台手机导出的 JSON 文本，将自动合并个人保护名单与核心开关（不会覆盖内置铁壁白名单）。", fontSize = 13.sp, color = UiTokens.TextSecondary)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = importText,
@@ -1897,7 +1942,7 @@ private fun WhitelistBackupCard(onRefresh: () -> Unit) {
                     )
                     if (importErr != null) {
                         Spacer(Modifier.height(6.dp))
-                        Text(importErr ?: "", fontSize = 12.5.sp, color = Color(0xFFDC2626))
+                        Text(importErr ?: "", fontSize = 12.5.sp, color = UiTokens.Danger)
                     }
                 }
             },
@@ -1925,13 +1970,14 @@ private fun WhitelistBackupCard(onRefresh: () -> Unit) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("🔄 个人白名单与配置备份（双机同步）", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+            Text("白名单与配置备份（双机同步）", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
             Spacer(Modifier.height(4.dp))
-            Text("家里小米和 vivo 手机可一键同步自定义保护名单、联系人与开关", fontSize = 13.sp, color = Color(0xFF64748B))
+            Text("家里小米和 vivo 手机可一键同步自定义保护名单、联系人与开关", fontSize = 13.sp, color = UiTokens.TextSecondary)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -1951,7 +1997,7 @@ private fun WhitelistBackupCard(onRefresh: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("粘贴导入", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                    Text("粘贴导入", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.BrandDark)
                 }
             }
         }
@@ -1982,8 +2028,9 @@ private fun DeviceHealthOverviewCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4))
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -1991,13 +2038,14 @@ private fun DeviceHealthOverviewCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("🩺 手机健康体检总览", fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF14532D))
+                Text("手机健康总览", fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold, color = UiTokens.BrandDark)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         onClick = {
                             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date())
                             val report = buildString {
-                                appendLine("【安心超级卫士 v8.2 家庭巡检体检单】")
+                                val verTag = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "9.2" } catch (_: Exception) { "9.2" }
+                                appendLine("【安心超级卫士 v$verTag 家庭巡检体检单】")
                                 appendLine("巡检时间：$ts")
                                 appendLine("设备机型：${Build.MANUFACTURER} ${Build.MODEL}（${rom.displayName} · Android ${Build.VERSION.RELEASE}）")
                                 appendLine("剩余存储：${SystemScanner.formatBytes(snapshot.availStorageBytes)} ($freeRatioPct%)｜可清缓存：${SystemScanner.formatBytes(snapshot.totalCleanableBytes)}")
@@ -2010,10 +2058,10 @@ private fun DeviceHealthOverviewCard(
                             GuardStore.postBanner("已复制「家庭巡检体检单」到剪贴板，可直接粘贴留档或发给家人。")
                         }
                     ) {
-                        Text("复制体检单", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                        Text("复制体检单", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.AccentBlue)
                     }
                     TextButton(enabled = !scanning, onClick = onRefresh) {
-                        Text(if (scanning) "体检中" else "刷新", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                        Text(if (scanning) "体检中" else "刷新", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.BrandDark)
                     }
                 }
             }
@@ -2050,8 +2098,8 @@ private fun DeviceHealthOverviewCard(
                         else -> "未发现异常"
                     },
                     sub = if (hasRisk) "点此立刻排查 ›" else "近7天新装 ${snapshot.recentInstalledApps.size} 个",
-                    valueColor = if (hasRisk) Color(0xFFDC2626) else Color(0xFF0F172A),
-                    subColor = if (hasRisk) Color(0xFFDC2626) else Color(0xFF15803D),
+                    valueColor = if (hasRisk) UiTokens.Danger else UiTokens.TextPrimary,
+                    subColor = if (hasRisk) UiTokens.Danger else UiTokens.BrandDark,
                     modifier = Modifier.weight(1f).clickable { onJumpToAntiScam() }
                 )
             }
@@ -2064,17 +2112,19 @@ private fun HealthMetricTile(
     title: String,
     value: String,
     sub: String,
-    valueColor: Color = Color(0xFF0F172A),
-    subColor: Color = Color(0xFF15803D),
+    valueColor: Color = UiTokens.TextPrimary,
+    subColor: Color = UiTokens.BrandDark,
     modifier: Modifier = Modifier
 ) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        colors = CardDefaults.cardColors(containerColor = UiTokens.PageBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.padding(10.dp)) {
-            Text(title, fontSize = 12.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
+            Text(title, fontSize = 12.sp, color = UiTokens.TextSecondary, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(2.dp))
             Text(value, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = valueColor)
             Spacer(Modifier.height(2.dp))
@@ -2158,6 +2208,7 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
         } else ""
 
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { showConfirmDelete = false },
             title = { Text("确认删除选中的 ${selectedItems.size} 个文件？", fontWeight = FontWeight.Bold) },
             text = {
@@ -2165,15 +2216,15 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                     Text(
                         text = "删除后将释放约 ${SystemScanner.formatBytes(selectedTotalBytes)}，此操作无法恢复，请确认不需要后再删除。",
                         fontSize = 13.5.sp,
-                        color = Color(0xFF991B1B),
+                        color = UiTokens.DangerDark,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (dateRangeLine.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        Text(dateRangeLine, fontSize = 12.5.sp, color = Color(0xFF475569))
+                        Text(dateRangeLine, fontSize = 12.5.sp, color = UiTokens.TextSecondary)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(previewNames + moreSuffix, fontSize = 12.5.sp, color = Color(0xFF0F172A))
+                    Text(previewNames + moreSuffix, fontSize = 12.5.sp, color = UiTokens.TextPrimary)
                 }
             },
             confirmButton = {
@@ -2200,7 +2251,7 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                             onRefresh()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Danger)
                 ) {
                     Text("确认删除", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -2213,8 +2264,9 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -2223,8 +2275,8 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("🎬 超大视频与误触截屏清理", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                    Text("专清 ≥50MB 口袋误录视频与多余截屏，可先点「预览」确认，绝不碰普通相册照片", fontSize = 13.sp, color = Color(0xFF64748B))
+                    Text("大视频、截屏与重复文件清理", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                    Text("专清大视频、多余截屏与微信重复保存的副本，可先预览再勾选删除，绝不碰普通相册照片", fontSize = 13.sp, color = UiTokens.TextSecondary)
                 }
                 TextButton(
                     onClick = {
@@ -2263,7 +2315,7 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selected) Color(0xFF15803D) else Color(0xFFF1F5F9)
+                                containerColor = if (selected) UiTokens.BrandDark else UiTokens.Divider
                             )
                         ) {
                             Text(
@@ -2271,14 +2323,14 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                color = if (selected) Color.White else Color(0xFF475569)
+                                color = if (selected) Color.White else UiTokens.TextSecondary
                             )
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 if (scanningMedia) {
-                    Text("正在扫描，请稍候...", fontSize = 14.sp, color = Color(0xFF475569))
+                    Text("正在扫描，请稍候...", fontSize = 14.sp, color = UiTokens.TextSecondary)
                 } else if (currentList.isEmpty()) {
                     Text(
                         text = when (activeTab) {
@@ -2287,7 +2339,7 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                             CleanMediaCategory.DUPLICATE -> "未发现重复保存的大视频副本（≥5MB），没有重复占空间！"
                         },
                         fontSize = 13.5.sp,
-                        color = Color(0xFF15803D)
+                        color = UiTokens.BrandDark
                     )
                 } else {
                     val visibleItems = if (expandAll) currentList else currentList.take(MEDIA_VISIBLE_LIMIT)
@@ -2295,6 +2347,16 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                     val allVisibleSelected = visiblePathSet.isNotEmpty() && visiblePathSet.all { it in selectedPaths }
                     val totalSize = currentList.filter { it.absolutePath in selectedPaths }.sumOf { it.sizeBytes }
 
+                    if (activeTab == CleanMediaCategory.DUPLICATE && duplicateGroups.isNotEmpty()) {
+                        val reclaimableTotal = currentList.sumOf { it.sizeBytes }
+                        Text(
+                            text = "已自动保留每组最新 1 份，下方仅列出 ${duplicateGroups.size} 组共 ${currentList.size} 个可安全删除的多余副本（共约 ${SystemScanner.formatBytes(reclaimableTotal)}）。",
+                            fontSize = 12.5.sp,
+                            color = UiTokens.BrandDark,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2303,7 +2365,7 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                         Text(
                             text = "共 ${currentList.size} 个，已选 ${selectedPaths.size} 个",
                             fontSize = 12.5.sp,
-                            color = Color(0xFF64748B)
+                            color = UiTokens.TextSecondary
                         )
                         TextButton(
                             onClick = {
@@ -2332,11 +2394,11 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                                 }
                             )
                             Column(Modifier.weight(1f)) {
-                                Text(item.fileName, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A), maxLines = 1)
+                                Text(item.fileName, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary, maxLines = 1)
                                 Text(
                                     text = "${item.folderHint} · ${SystemScanner.formatBytes(item.sizeBytes)}$dateLabel",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF64748B)
+                                    color = UiTokens.TextSecondary
                                 )
                             }
                             TextButton(
@@ -2346,10 +2408,10 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                                     }
                                 }
                             ) {
-                                Text("预览", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                                Text("预览", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.AccentBlue)
                             }
                         }
-                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                        HorizontalDivider(color = UiTokens.Divider)
                     }
 
                     if (currentList.size > MEDIA_VISIBLE_LIMIT) {
@@ -2378,7 +2440,7 @@ private fun LargeMediaCleanerCard(onRefresh: () -> Unit) {
                             onClick = { showConfirmDelete = true },
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                            colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Danger)
                         ) {
                             Text(
                                 text = if (selectedPaths.isEmpty()) "请先勾选要删的文件" else "删除选中的 ${selectedPaths.size} 个（${SystemScanner.formatBytes(totalSize)}）",
@@ -2410,6 +2472,7 @@ private fun FamilyInfoEditorCard(
 
     if (showDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { showDialog = false },
             title = { Text("编辑家庭常用大字卡（纯本地）", fontWeight = FontWeight.Bold) },
             text = {
@@ -2417,7 +2480,7 @@ private fun FamilyInfoEditorCard(
                     Text(
                         text = "填写后，家长在首页点「家庭大字卡」即可全屏展示超大字体，方便打车给司机看住址或给亲戚连家里 Wi-Fi。仅存本机，绝不联网上传。",
                         fontSize = 13.sp,
-                        color = Color(0xFF475569)
+                        color = UiTokens.TextSecondary
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -2481,16 +2544,17 @@ private fun FamilyInfoEditorCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                Text("🪪 主页「家庭大字卡」内容设置", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                Text(summary, fontSize = 13.sp, color = Color(0xFF475569))
+                Text("家庭信息卡内容设置", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                Text(summary, fontSize = 13.sp, color = UiTokens.TextSecondary)
             }
             OutlinedButton(
                 onClick = {
@@ -2520,17 +2584,19 @@ private fun RemoteScamAuditCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(UiTokens.CardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = if (hasRisk) Color(0xFFFEF2F2) else Color(0xFFF0FDF4)
-        )
+            containerColor = if (hasRisk) UiTokens.DangerSoft else UiTokens.CardBg
+        ),
+        border = BorderStroke(1.dp, if (hasRisk) UiTokens.DangerBorder else UiTokens.CardBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
-                text = if (hasRisk) "🚨 发现 ${remoteApps.size} 个高危远控 / 屏幕共享软件！" else "✅ 未发现高危远控 / 涉诈屏幕共享软件",
+                text = if (hasRisk) "发现 ${remoteApps.size} 个高危远控 / 屏幕共享软件" else "未发现高危远控 / 屏幕共享软件",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = if (hasRisk) Color(0xFF991B1B) else Color(0xFF15803D)
+                color = if (hasRisk) UiTokens.DangerDark else UiTokens.BrandDark
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -2540,7 +2606,7 @@ private fun RemoteScamAuditCard(
                     "已排查向日葵、ToDesk、AnyDesk、TeamViewer、AirDroid、RustDesk 及常见涉诈「屏幕共享 / 银联会议 / 客服共享」马甲，当前安全。"
                 },
                 fontSize = 13.sp,
-                color = if (hasRisk) Color(0xFF7F1D1D) else Color(0xFF166534)
+                color = if (hasRisk) UiTokens.DangerDark else UiTokens.BrandDark
             )
             if (hasRisk) {
                 Spacer(Modifier.height(10.dp))
@@ -2549,11 +2615,12 @@ private fun RemoteScamAuditCard(
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
                     ) {
                         Column(Modifier.padding(12.dp)) {
-                            Text(app.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                            Text(timeStr, fontSize = 12.sp, color = Color(0xFF64748B))
+                            Text(app.appName, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                            Text(timeStr, fontSize = 12.sp, color = UiTokens.TextSecondary)
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
@@ -2565,7 +2632,7 @@ private fun RemoteScamAuditCard(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("子女自用·标安全", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                                    Text("子女自用·标安全", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.BrandDark)
                                 }
                                 Button(
                                     onClick = {
@@ -2577,7 +2644,7 @@ private fun RemoteScamAuditCard(
                                     },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Danger)
                                 ) {
                                     Text("立即卸载", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                 }
@@ -2604,8 +2671,9 @@ private fun RecentInstallRadarCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -2614,8 +2682,8 @@ private fun RecentInstallRadarCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("🕒 最近 7 天新装软件雷达（${recentApps.size} 个）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                    Text("一眼核对家长这周有没有手滑误装陌生软件", fontSize = 13.sp, color = Color(0xFF64748B))
+                    Text("最近 7 天新装软件（${recentApps.size} 个）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                    Text("一眼核对家长这周有没有手滑误装陌生软件", fontSize = 13.sp, color = UiTokens.TextSecondary)
                 }
                 TextButton(
                     onClick = {
@@ -2629,7 +2697,7 @@ private fun RecentInstallRadarCard(
             if (expanded) {
                 Spacer(Modifier.height(8.dp))
                 if (recentApps.isEmpty()) {
-                    Text("最近 7 天没有新安装的第三方软件，很稳！", fontSize = 13.5.sp, color = Color(0xFF15803D))
+                    Text("最近 7 天没有新安装的第三方软件，很稳！", fontSize = 13.5.sp, color = UiTokens.BrandDark)
                 } else {
                     val visibleRecent = if (expandAllRecent) recentApps else recentApps.take(RECENT_VISIBLE_LIMIT)
                     visibleRecent.forEach { app ->
@@ -2639,16 +2707,16 @@ private fun RecentInstallRadarCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(app.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                Text(app.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
                                 Text(
                                     text = "安装于 $timeText" + when {
-                                        app.isHighRiskRemote -> " · ⚠️ 高危远控/共享"
-                                        app.isSuspectRogue -> " · ⚠️ 疑似流氓马甲"
+                                        app.isHighRiskRemote -> " · 高危远控/共享"
+                                        app.isSuspectRogue -> " · 疑似流氓马甲"
                                         app.isStrictProtected -> " · 已保护"
                                         else -> ""
                                     },
                                     fontSize = 12.5.sp,
-                                    color = if (app.isHighRiskRemote || app.isSuspectRogue) Color(0xFFDC2626) else Color(0xFF64748B)
+                                    color = if (app.isHighRiskRemote || app.isSuspectRogue) UiTokens.Danger else UiTokens.TextSecondary
                                 )
                             }
                             if (!app.isBuiltInStrict) {
@@ -2660,7 +2728,7 @@ private fun RecentInstallRadarCard(
                                             onRefresh()
                                         }
                                     ) {
-                                        Text("加保护", fontSize = 12.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                                        Text("加保护", fontSize = 12.5.sp, color = UiTokens.BrandDark, fontWeight = FontWeight.Bold)
                                     }
                                 }
                                 if (!app.isTrustedRegular) {
@@ -2675,12 +2743,12 @@ private fun RecentInstallRadarCard(
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
-                                        Text("卸载", fontSize = 12.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                                        Text("卸载", fontSize = 12.5.sp, color = UiTokens.Danger, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         }
-                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                        HorizontalDivider(color = UiTokens.Divider)
                     }
                     if (recentApps.size > RECENT_VISIBLE_LIMIT) {
                         TextButton(
@@ -2709,17 +2777,19 @@ private fun ThirdPartyA11yAuditCard(
     val hasRisk = items.isNotEmpty()
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(UiTokens.CardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = if (hasRisk) Color(0xFFFEF2F2) else Color(0xFFF0FDF4)
-        )
+            containerColor = if (hasRisk) UiTokens.DangerSoft else UiTokens.CardBg
+        ),
+        border = BorderStroke(1.dp, if (hasRisk) UiTokens.DangerBorder else UiTokens.CardBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
-                text = if (hasRisk) "🚨 发现 ${items.size} 个第三方软件开着「无障碍权限」" else "✅ 第三方无障碍权限安检通过",
+                text = if (hasRisk) "发现 ${items.size} 个第三方软件开启了无障碍" else "第三方无障碍权限安检通过",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = if (hasRisk) Color(0xFF991B1B) else Color(0xFF15803D)
+                color = if (hasRisk) UiTokens.DangerDark else UiTokens.BrandDark
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -2729,7 +2799,7 @@ private fun ThirdPartyA11yAuditCard(
                     "当前没有未知第三方软件常驻无障碍服务，手机防黑屏盗刷状态安全。"
                 },
                 fontSize = 13.sp,
-                color = if (hasRisk) Color(0xFF7F1D1D) else Color(0xFF166534)
+                color = if (hasRisk) UiTokens.DangerDark else UiTokens.BrandDark
             )
             if (hasRisk) {
                 Spacer(Modifier.height(8.dp))
@@ -2737,11 +2807,12 @@ private fun ThirdPartyA11yAuditCard(
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                        colors = CardDefaults.cardColors(containerColor = UiTokens.CardBg),
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
                     ) {
                         Column(Modifier.padding(12.dp)) {
-                            Text(item.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                            Text(item.packageName, fontSize = 12.sp, color = Color(0xFF64748B))
+                            Text(item.appName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                            Text(item.packageName, fontSize = 12.sp, color = UiTokens.TextSecondary)
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
@@ -2753,7 +2824,7 @@ private fun ThirdPartyA11yAuditCard(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Text("子女自用·标安全", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                                    Text("子女自用·标安全", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.BrandDark)
                                 }
                                 Button(
                                     onClick = {
@@ -2761,7 +2832,7 @@ private fun ThirdPartyA11yAuditCard(
                                     },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Danger)
                                 ) {
                                     Text("去无障碍关闭", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                 }
@@ -2780,10 +2851,12 @@ private fun DefaultAppHijackCard(report: DefaultAppAuditReport) {
     val hasRisk = report.hasAnyHijack
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(UiTokens.CardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = if (hasRisk) Color(0xFFFFF7ED) else Color.White
-        )
+            containerColor = if (hasRisk) UiTokens.WarnSoft else UiTokens.CardBg
+        ),
+        border = BorderStroke(1.dp, if (hasRisk) UiTokens.WarnBorder else UiTokens.CardBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(
@@ -2793,16 +2866,16 @@ private fun DefaultAppHijackCard(report: DefaultAppAuditReport) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (hasRisk) "⚠️ 默认桌面/浏览器疑被第三方劫持" else "🏠 默认桌面与浏览器防劫持检测",
+                        text = if (hasRisk) "默认桌面或浏览器疑被第三方替换" else "默认桌面与浏览器正常",
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (hasRisk) Color(0xFF9A3412) else Color(0xFF0F172A)
+                        color = if (hasRisk) UiTokens.Warn else UiTokens.TextPrimary
                     )
                     Text(
                         text = "默认桌面：${report.homeAppName}${if (report.homeSuspicious) "（非原厂）" else "（正常）"}\n" +
                             "默认浏览器：${report.browserAppName}${if (report.browserSuspicious) "（陌生第三方）" else "（正常）"}",
                         fontSize = 13.sp,
-                        color = if (hasRisk) Color(0xFF9A3412) else Color(0xFF475569)
+                        color = if (hasRisk) UiTokens.Warn else UiTokens.TextSecondary
                     )
                 }
                 OutlinedButton(

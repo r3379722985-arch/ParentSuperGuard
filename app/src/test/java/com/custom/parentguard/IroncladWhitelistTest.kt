@@ -583,9 +583,6 @@ class IroncladWhitelistTest {
         assertTrue(SecurityAuditTools.isSuspiciousDefaultApp("com.fake.speedlauncher", isSystemApp = false, selfPackage = selfPkg))
         assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("com.miui.home", isSystemApp = true, selfPackage = selfPkg))
         assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("com.quark.browser", isSystemApp = false, selfPackage = selfPkg))
-        // 家人主动装的常见正规浏览器不算劫持，避免虚惊红警
-        assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("com.tencent.mtt", isSystemApp = false, selfPackage = selfPkg))
-        assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("org.mozilla.firefox", isSystemApp = false, selfPackage = selfPkg))
         assertFalse(SecurityAuditTools.isSuspiciousDefaultApp("android", isSystemApp = false, selfPackage = selfPkg))
     }
 
@@ -601,5 +598,81 @@ class IroncladWhitelistTest {
         assertEquals("v2.mp4", groups[0].keeper.fileName)
         assertEquals(1, groups[0].duplicates.size)
         assertEquals("v1.mp4", groups[0].duplicates[0].fileName)
+    }
+
+    @Test
+    fun defaultConfigHidesChildTabOnElderHomeToPreventAccidentalTaps() {
+        val defaultCfg = GuardConfig()
+        assertTrue(defaultCfg.hideChildTabOnHome)
+    }
+
+    @Test
+    fun externalShortcutActionRoutingCoversWidgetShortcutsAndAppPreferences() {
+        assertEquals(ExternalShortcutAction.QUICK_CLEAN, resolveExternalShortcutAction(null, true))
+        assertEquals(ExternalShortcutAction.QUICK_CLEAN, resolveExternalShortcutAction("com.custom.parentguard.ACTION_WIDGET_CLEAN", false))
+        assertEquals(ExternalShortcutAction.RESTORE_VOLUME, resolveExternalShortcutAction("com.custom.parentguard.ACTION_SHORTCUT_VOLUME", false))
+        assertEquals(ExternalShortcutAction.OPEN_FAMILY_CARD, resolveExternalShortcutAction("com.custom.parentguard.ACTION_SHORTCUT_FAMILY_CARD", false))
+        assertEquals(ExternalShortcutAction.OPEN_CHILD_MODE, resolveExternalShortcutAction(ACTION_APP_PREFERENCES_COMPAT, false))
+        assertEquals(ExternalShortcutAction.NONE, resolveExternalShortcutAction("android.intent.action.MAIN", false))
+    }
+
+    @Test
+    fun permissionChainAutoAdvancesOnProgressAndPausesIfStepSkipped() {
+        // 开启使用情况后：从 USAGE_STATS 推进到 RESTRICTED_SETTINGS -> 自动接力
+        assertEquals(
+            ChainResumeDecision.ADVANCE_TO_NEXT,
+            PermissionStepPlanner.decideChainOnResume(
+                chainActive = true,
+                lastLaunchedStep = PermissionActionStep.USAGE_STATS,
+                currentNextStep = PermissionActionStep.RESTRICTED_SETTINGS
+            )
+        )
+        // 用户没开就按返回（当前步骤仍停在 USAGE_STATS）-> 立即暂停防死循环
+        assertEquals(
+            ChainResumeDecision.PAUSE_STEP_INCOMPLETE,
+            PermissionStepPlanner.decideChainOnResume(
+                chainActive = true,
+                lastLaunchedStep = PermissionActionStep.USAGE_STATS,
+                currentNextStep = PermissionActionStep.USAGE_STATS
+            )
+        )
+        // 全部就绪 -> 结束接力
+        assertEquals(
+            ChainResumeDecision.COMPLETE_ALL,
+            PermissionStepPlanner.decideChainOnResume(
+                chainActive = true,
+                lastLaunchedStep = PermissionActionStep.EXTERNAL_FILES,
+                currentNextStep = PermissionActionStep.ALL_DONE
+            )
+        )
+        // 未开启连续接力 -> IDLE
+        assertEquals(
+            ChainResumeDecision.IDLE,
+            PermissionStepPlanner.decideChainOnResume(
+                chainActive = false,
+                lastLaunchedStep = PermissionActionStep.USAGE_STATS,
+                currentNextStep = PermissionActionStep.CLEAN_ACCESSIBILITY
+            )
+        )
+    }
+
+    @Test
+    fun remainingChainStepsCountTracksPendingPermissionsAccurately() {
+        val empty13 = PermissionSnapshot(
+            hasUsageStats = false,
+            isAndroid13Plus = true,
+            restrictedConfirmed = false,
+            cleanServiceRunning = false,
+            cleanServiceZombie = false,
+            hasExternalFiles = false,
+            rogueServiceRunning = false
+        )
+        assertEquals(4, PermissionStepPlanner.remainingChainStepsCount(empty13))
+        assertEquals(3, PermissionStepPlanner.remainingChainStepsCount(empty13.copy(hasUsageStats = true)))
+        assertEquals(2, PermissionStepPlanner.remainingChainStepsCount(empty13.copy(hasUsageStats = true, restrictedConfirmed = true)))
+        assertEquals(1, PermissionStepPlanner.remainingChainStepsCount(empty13.copy(hasUsageStats = true, restrictedConfirmed = true, cleanServiceRunning = true)))
+        assertEquals(0, PermissionStepPlanner.remainingChainStepsCount(empty13.copy(hasUsageStats = true, restrictedConfirmed = true, cleanServiceRunning = true, hasExternalFiles = true)))
+        // Android 12 及以下跳过受限设置步 -> 初始共 3 步
+        assertEquals(3, PermissionStepPlanner.remainingChainStepsCount(empty13.copy(isAndroid13Plus = false)))
     }
 }

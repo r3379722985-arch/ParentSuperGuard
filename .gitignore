@@ -7,6 +7,6 @@ local.properties
 .idea/
 .DS_Store
 
-# Keep local private release keystores out of git, while keeping the optional family fallback keystore
+# Never commit private signing keystores
 *.jks
-!app/signing/family-fixed.keystore
+*.keystore

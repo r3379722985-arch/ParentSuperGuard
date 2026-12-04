@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "============================================================"
-echo "  安心超级卫士 v8.2 · 一键 10 秒全自动配机脚本 (macOS/Linux)"
+echo "  安心超级卫士 v9.2 · 一键 10 秒全自动配机脚本 (macOS/Linux)"
 echo "============================================================"
 
 if ! command -v adb >/dev/null 2>&1; then
@@ -16,9 +16,10 @@ adb devices
 echo "[2/5] 授予 WRITE_SECURE_SETTINGS（无感自动开关无障碍，重启永久有效）..."
 adb shell pm grant com.custom.parentguard android.permission.WRITE_SECURE_SETTINGS
 
-echo "[3/5] 授予使用情况统计权限与文件清理权限..."
+echo "[3/5] 授予使用情况统计、文件清理与受限设置解锁权限..."
 adb shell appops set com.custom.parentguard GET_USAGE_STATS allow
-adb shell appops set com.custom.parentguard MANAGE_EXTERNAL_STORAGE allow
+adb shell appops set com.custom.parentguard MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1 || true
+adb shell appops set com.custom.parentguard ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1 || true
 
 read -r -p "[4/5] 是否顺手把自动息屏时间调成 2 分钟？[y/N]: " ans || ans="N"
 if [[ "${ans:-N}" =~ ^[Yy]$ ]]; then
@@ -37,4 +38,4 @@ else
   echo "已跳过防手抖设置。"
 fi
 
-echo "✅ 全自动配机完成！现在可以拔掉数据线，打开「安心超级卫士 → 子女设置」把桌面小组件加到首页即可。"
+echo "✅ 全自动配机完成！拔掉数据线，打开「安心超级卫士」连点首页主卡片说明区或底部版本号 5 次进入「子女管理」，把桌面组件加到首页即可。"

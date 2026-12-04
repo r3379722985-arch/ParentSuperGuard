@@ -4,15 +4,14 @@ plugins {
 }
 
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
-val computedVersionCode = 80 + ciRunNumber
+val computedVersionCode = 120 + ciRunNumber
 val computedVersionName = System.getenv("RELEASE_VERSION_NAME")
     ?.takeIf { it.isNotBlank() }
-    ?: "8.2"
+    ?: "9.2"
 
 val envStoreFilePath = System.getenv("SIGNING_STORE_FILE")?.takeIf { it.isNotBlank() }
 val envStoreFile = envStoreFilePath?.let { file(it) }?.takeIf { it.exists() }
-val fallbackStoreFile = file("signing/family-fixed.keystore").takeIf { it.exists() }
-val hasReleaseKeystore = (envStoreFile != null) || (fallbackStoreFile != null)
+val hasReleaseKeystore = (envStoreFile != null)
 
 android {
     namespace = "com.custom.parentguard"
@@ -29,17 +28,10 @@ android {
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {
-                if (envStoreFile != null) {
-                    storeFile = envStoreFile
-                    storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: ""
-                    keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: ""
-                    keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: ""
-                } else {
-                    storeFile = fallbackStoreFile
-                    storePassword = "parentguard2026"
-                    keyAlias = "parentguard"
-                    keyPassword = "parentguard2026"
-                }
+                storeFile = envStoreFile
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: ""
             }
         }
     }
@@ -56,9 +48,7 @@ android {
             )
         }
         debug {
-            if (hasReleaseKeystore) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            // Keep standard Android debug signing so debug builds never carry release signatures
         }
     }
 

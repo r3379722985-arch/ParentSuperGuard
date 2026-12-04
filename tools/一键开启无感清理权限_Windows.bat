@@ -1,16 +1,16 @@
 @echo off
 chcp 65001 >nul
-title 安心超级卫士 v8.2 - 一键 10 秒全自动配机脚本（免 Root · 重启永久有效）
+title 安心超级卫士 v9.2 - 一键 10 秒全自动配机脚本（免 Root · 重启永久有效）
 
 echo ============================================================
-echo   安心超级卫士 v8.2 · 一键 10 秒全自动配机脚本 (Windows)
+echo   安心超级卫士 v9.2 · 一键 10 秒全自动配机脚本 (Windows)
 echo ============================================================
 echo.
 echo [使用前请确认]
 echo   1. 家长手机已打开「开发者选项」和「USB 调试」
 echo      (小米/红米还需顺手打开「USB 调试(安全设置)」)
 echo   2. 手机已用数据线连接电脑，并在手机屏幕上点了「允许 USB 调试」
-echo   3. 手机上已安装「安心超级卫士 v8.2」
+echo   3. 手机上已安装「安心超级卫士 v9.2」
 echo.
 pause
 
@@ -36,9 +36,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [3/5] 授予使用情况统计权限与文件清理权限（免手动进设置一层层找）...
+echo [3/5] 授予使用情况统计、文件清理与受限设置解锁权限（免手动一层层找）...
 adb shell appops set com.custom.parentguard GET_USAGE_STATS allow
-adb shell appops set com.custom.parentguard MANAGE_EXTERNAL_STORAGE allow
+adb shell appops set com.custom.parentguard MANAGE_EXTERNAL_STORAGE allow 2>nul
+adb shell appops set com.custom.parentguard ACCESS_RESTRICTED_SETTINGS allow 2>nul
 
 echo.
 set /p SET_TIMEOUT="[4/5] 是否顺手把家长手机自动息屏时间调成 2 分钟（方便看短信验证码）？[Y/N，默认N]: "
@@ -61,7 +62,7 @@ if /i "%SET_LONGPRESS%"=="Y" (
 echo.
 echo ============================================================
 echo   大功告成！现在可以拔掉数据线了。
-echo   打开「安心超级卫士 - 子女设置」把桌面组件加到首页，
-echo   顺手填好紧急联系电话和家庭大字卡即可放心交机！
+echo   打开「安心超级卫士」，连点首页主卡片说明文字或最底部版本号 5 次进入「子女管理」，
+echo   把桌面组件加到首页，顺手填好紧急联系电话和家庭信息卡即可放心交机！
 echo ============================================================
 pause

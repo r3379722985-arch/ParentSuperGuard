@@ -16,11 +16,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,15 +32,18 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -53,7 +59,8 @@ enum class ExternalShortcutAction {
     NONE,
     QUICK_CLEAN,
     RESTORE_VOLUME,
-    OPEN_FAMILY_CARD
+    OPEN_FAMILY_CARD,
+    OPEN_CHILD_MODE
 }
 
 data class ExternalActionRequest(
@@ -61,19 +68,42 @@ data class ExternalActionRequest(
     val timestampMs: Long = 0L
 )
 
+const val ACTION_APP_PREFERENCES_COMPAT = "android.intent.action.APPLICATION_PREFERENCES"
+
+/** 纯函数路由解析：供 MainActivity 与 JUnit 单测共同验证快捷方式与系统应用内设置入口 */
+fun resolveExternalShortcutAction(action: String?, hasWidgetCleanExtra: Boolean): ExternalShortcutAction {
+    return when {
+        hasWidgetCleanExtra || action == "com.custom.parentguard.ACTION_WIDGET_CLEAN" -> ExternalShortcutAction.QUICK_CLEAN
+        action == "com.custom.parentguard.ACTION_SHORTCUT_VOLUME" -> ExternalShortcutAction.RESTORE_VOLUME
+        action == "com.custom.parentguard.ACTION_SHORTCUT_FAMILY_CARD" -> ExternalShortcutAction.OPEN_FAMILY_CARD
+        action == ACTION_APP_PREFERENCES_COMPAT -> ExternalShortcutAction.OPEN_CHILD_MODE
+        else -> ExternalShortcutAction.NONE
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private val externalActionFlow = MutableStateFlow(ExternalActionRequest())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = 0xFFF5F6F8.toInt()
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = 0xFFFFFFFF.toInt()
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = true
+            controller.isAppearanceLightNavigationBars = true
+        } catch (_: Exception) {
+        }
         GuardStore.ensureLoaded(this)
         FlashlightController.ensureSyncedWithSystem(this)
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
         }
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
+            MaterialTheme(colorScheme = UiTokens.ColorScheme) {
+                Surface(modifier = Modifier.fillMaxSize(), color = UiTokens.PageBg) {
                     ParentSuperGuardApp(externalActionFlow = externalActionFlow)
                 }
             }
@@ -88,23 +118,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        val act = intent.action
-        val triggerClean = intent.getBooleanExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN, false) ||
-            act == "com.custom.parentguard.ACTION_WIDGET_CLEAN"
-        when {
-            triggerClean -> {
-                intent.removeExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN)
-                intent.action = null
-                externalActionFlow.value = ExternalActionRequest(ExternalShortcutAction.QUICK_CLEAN, System.currentTimeMillis())
-            }
-            act == "com.custom.parentguard.ACTION_SHORTCUT_VOLUME" -> {
-                intent.action = null
-                externalActionFlow.value = ExternalActionRequest(ExternalShortcutAction.RESTORE_VOLUME, System.currentTimeMillis())
-            }
-            act == "com.custom.parentguard.ACTION_SHORTCUT_FAMILY_CARD" -> {
-                intent.action = null
-                externalActionFlow.value = ExternalActionRequest(ExternalShortcutAction.OPEN_FAMILY_CARD, System.currentTimeMillis())
-            }
+        val hasExtra = intent.getBooleanExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN, false)
+        val resolved = resolveExternalShortcutAction(intent.action, hasExtra)
+        if (resolved != ExternalShortcutAction.NONE) {
+            intent.removeExtra(CleanQuickWidgetProvider.EXTRA_TRIGGER_CLEAN)
+            intent.action = null
+            externalActionFlow.value = ExternalActionRequest(resolved, System.currentTimeMillis())
         }
     }
 }
@@ -168,6 +187,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
     var hasFilesPerm by remember { mutableStateOf(hasExternalStorageAccess(context)) }
     var hasAdbSilent by remember { mutableStateOf(SecureAccessibilityHelper.hasWriteSecureSettings(context)) }
     var cleanInSettings by remember { mutableStateOf(CacheCleanAccessibilityService.isEnabledInSettings(context)) }
+    var resumeTick by remember { mutableStateOf(0) }
     var activeScanDeferred by remember { mutableStateOf<Deferred<GuardSnapshot>?>(null) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
@@ -314,7 +334,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                 defaultAppAudit = withContext(Dispatchers.IO) { SecurityAuditTools.auditDefaultApps(context, customLockedNow) }
                 cleanInSettings = CacheCleanAccessibilityService.isEnabledInSettings(context)
 
-                if (CacheCleanAccessibilityService.isServiceRunning() && !restrictedConfirmed) {
+                if (CacheCleanAccessibilityService.isServiceRunning() && !GuardStore.restrictedConfirmed.value) {
                     GuardStore.markRestrictedConfirmed(context, true)
                 }
                 if (GuardStore.sessionActive && !CacheCleanAccessibilityService.isServiceRunning()) {
@@ -353,9 +373,9 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
             if (hasAdminPin && !adminUnlocked) {
                 GuardStore.postBanner(
                     if (cfg.hideChildTabOnHome) {
-                        "首次使用还差一步设置，请把手机交给孩子：在顶部连点「手机安心清理」5 次进子女设置。"
+                        "首次使用还差一步设置，请把手机交给孩子：滑到首页最底部连点版本号 5 次进入子女管理。"
                     } else {
-                        "首次使用还差一步设置，请把手机交给孩子在下方「子女设置」里帮点一下。"
+                        "首次使用还差一步设置，请把手机交给孩子在下方「子女管理」里帮点一下。"
                     },
                     clearCleanSummary = true
                 )
@@ -462,6 +482,8 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
             selectedTab = 0
             if (hasAdminPin) adminUnlocked = false
             showUnlockDialog = false
+            showNeedSwitchDialog = false
+            showConfirmSecretEnterDialog = false
             when (act) {
                 ExternalShortcutAction.QUICK_CLEAN -> {
                     val liveUsage = SystemScanner.hasUsageStats(context)
@@ -481,6 +503,15 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                 ExternalShortcutAction.OPEN_FAMILY_CARD -> {
                     showPermissionCenter = false
                     showFamilyBigCard = true
+                }
+                ExternalShortcutAction.OPEN_CHILD_MODE -> {
+                    showPermissionCenter = false
+                    if (hasAdminPin && !adminUnlocked) {
+                        nowMs = System.currentTimeMillis()
+                        showUnlockDialog = true
+                    } else {
+                        selectedTab = 1
+                    }
                 }
                 ExternalShortcutAction.NONE -> Unit
             }
@@ -511,6 +542,14 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, ev ->
             if (ev == Lifecycle.Event.ON_RESUME) {
+                // 同步先读一次实时权限态，确保连续授权接力能立刻判断上一步是否已开启
+                hasUsageLive = SystemScanner.hasUsageStats(context)
+                hasFilesPerm = hasExternalStorageAccess(context)
+                cleanInSettings = CacheCleanAccessibilityService.isEnabledInSettings(context)
+                if (CacheCleanAccessibilityService.isServiceRunning() && !GuardStore.restrictedConfirmed.value) {
+                    GuardStore.markRestrictedConfirmed(context, true)
+                }
+                resumeTick++
                 refreshAll()
             }
         }
@@ -522,6 +561,8 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
         PermissionCenterScreen(
             rom = rom,
             permState = permSnapshot,
+            resumeTick = resumeTick,
+            hideChildTabOnHome = cfg.hideChildTabOnHome,
             onRequestExternalFiles = { requestExternalFilesPermission() },
             onMarkRestrictedDone = { GuardStore.markRestrictedConfirmed(context, true) },
             onFinishAndEnterHome = {
@@ -530,6 +571,19 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                 }
                 showPermissionCenter = false
                 refreshAll()
+            },
+            onOpenChildMode = {
+                if (permSnapshot.essentialReady) {
+                    GuardStore.markOnboardingCompleted(context, true)
+                }
+                showPermissionCenter = false
+                if (hasAdminPin && !adminUnlocked) {
+                    nowMs = System.currentTimeMillis()
+                    showUnlockDialog = true
+                } else {
+                    selectedTab = 1
+                }
+                refreshAll()
             }
         )
         return
@@ -537,6 +591,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
 
     if (showNeedSwitchDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { showNeedSwitchDialog = false },
             title = {
                 Text(
@@ -550,10 +605,10 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                     text = if (needSwitchIsZombie) {
                         "手机刚刚把清理开关休眠了。\n\n点下面绿色按钮后，找到「安心卫士 · 自动清缓存」，先关一下再打开，就会自动帮您清完手机垃圾！"
                     } else {
-                        "为了安全不惹银行软件弹窗，上次清完已自动关掉开关。\n\n点下面绿色按钮后，在「已下载的应用 / 服务」里找到「安心卫士 · 自动清缓存」打开开关，就会自动开始清理。\n\n（如果不想自己找，也可以拿给孩子帮忙点一下，或让孩子在「子女设置」里改成永久免开模式。）"
+                        "为了安全不惹银行软件弹窗，上次清完已自动关掉开关。\n\n点下面绿色按钮后，在「已下载的应用 / 服务」里找到「安心卫士 · 自动清缓存」打开开关，就会自动开始清理。\n\n（如果不想自己找，也可以拿给孩子帮忙点一下，或让孩子在「子女管理」里配置无感免开模式。）"
                     },
                     fontSize = 15.sp,
-                    color = Color(0xFF334155)
+                    color = UiTokens.TextPrimary
                 )
             },
             confirmButton = {
@@ -577,14 +632,14 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
+                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Brand)
                 ) {
                     Text("现在去打开", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showNeedSwitchDialog = false }) {
-                    Text("先不弄了", fontSize = 15.sp, color = Color(0xFF64748B))
+                    Text("先不弄了", fontSize = 15.sp, color = UiTokens.TextMuted)
                 }
             }
         )
@@ -593,6 +648,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
     // P1-1 & P2-1 升级版解锁弹窗（带防穷举冷却倒计时 + 手机锁屏密码找回 + 8 位恢复码兜底）
     if (showUnlockDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = {
                 showUnlockDialog = false
                 unlockUsingRecoveryMode = false
@@ -615,7 +671,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                             "用于防止家长误触修改高级开关，主页一键清理永远免密。"
                         },
                         fontSize = 13.5.sp,
-                        color = Color(0xFF475569)
+                        color = UiTokens.TextSecondary
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -653,11 +709,11 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                             text = "输错次数过多，请在 ${CleanDecisionRules.formatLockoutRemaining(pinLockoutRemainingMs)} 后重试（也可直接用手机锁屏密码找回）。",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFDC2626)
+                            color = UiTokens.Danger
                         )
                     } else if (unlockError != null) {
                         Spacer(Modifier.height(6.dp))
-                        Text(unlockError ?: "", fontSize = 12.5.sp, color = Color(0xFFDC2626))
+                        Text(unlockError ?: "", fontSize = 12.5.sp, color = UiTokens.Danger)
                     }
 
                     Spacer(Modifier.height(10.dp))
@@ -667,7 +723,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("忘记密码？用手机锁屏密码/指纹解锁", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                        Text("忘记密码？用手机锁屏密码/指纹解锁", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = UiTokens.AccentBlue)
                     }
 
                     if (hasRecoveryCode) {
@@ -682,7 +738,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                             Text(
                                 text = if (unlockUsingRecoveryMode) "返回输入 4 位数字密码" else "没设锁屏密码？改用 8 位恢复码解锁",
                                 fontSize = 12.5.sp,
-                                color = Color(0xFF475569)
+                                color = UiTokens.TextSecondary
                             )
                         }
                     }
@@ -691,7 +747,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                         Text(
                             text = "极端兜底：如既无锁屏密码又遗失恢复码，可在系统「设置 → 应用 → 安心超级卫士 → 清除数据」重置（会清空个人保护名单）。",
                             fontSize = 11.5.sp,
-                            color = Color(0xFF64748B)
+                            color = UiTokens.TextMuted
                         )
                     }
                 }
@@ -795,13 +851,14 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
 
     if (showConfirmRaiseFromSilentDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { showConfirmRaiseFromSilentDialog = false },
             title = { Text("确定要把声音调大吗？", fontSize = 19.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     text = "手机当前处于静音、振动或勿扰状态。如果您正在医院、银行或开会，请点「先不调」以免突然出声；如果只是误触静音听不见，点「确定调大」。",
                     fontSize = 15.5.sp,
-                    color = Color(0xFF334155)
+                    color = UiTokens.TextPrimary
                 )
             },
             confirmButton = {
@@ -810,7 +867,7 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                         showConfirmRaiseFromSilentDialog = false
                         handleRestoreVolume(forceFromSilent = true)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
+                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Warn)
                 ) {
                     Text("确定调大", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
@@ -825,13 +882,14 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
 
     if (showConfirmSecretEnterDialog) {
         AlertDialog(
+            containerColor = UiTokens.CardBg,
             onDismissRequest = { showConfirmSecretEnterDialog = false },
-            title = { Text("要进入「子女设置」吗？", fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("进入子女管理？", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary) },
             text = {
                 Text(
-                    text = "这里是给孩子调整手机保护规则的地方，长辈平时清理手机不需要进这里。如果刚才不小心连点了顶部标题，点「留在这里」即可。",
+                    text = "这里是给孩子配置权限和排查风险的页面，平时清理手机不需要进入。如果是不小心点到了，点「返回」即可。",
                     fontSize = 15.5.sp,
-                    color = Color(0xFF334155)
+                    color = UiTokens.TextPrimary
                 )
             },
             confirmButton = {
@@ -840,14 +898,14 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                         showConfirmSecretEnterDialog = false
                         selectedTab = 1
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D))
+                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Brand)
                 ) {
-                    Text("确认进入子女设置", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("进入子女管理", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmSecretEnterDialog = false }) {
-                    Text("留在这里", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("返回", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = UiTokens.TextSecondary)
                 }
             }
         )
@@ -878,10 +936,10 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
     val hideBottomBar = cfg.hideChildTabOnHome
 
     Scaffold(
-        containerColor = Color(0xFFF4F7FB),
+        containerColor = UiTokens.PageBg,
         bottomBar = {
             if (!hideBottomBar) {
-                NavigationBar(containerColor = Color.White) {
+                NavigationBar(containerColor = UiTokens.CardBg, tonalElevation = 0.dp) {
                     NavigationBarItem(
                         selected = selectedTab == 0,
                         onClick = {
@@ -891,14 +949,26 @@ fun ParentSuperGuardApp(externalActionFlow: MutableStateFlow<ExternalActionReque
                                 selectedTab = 0
                             }
                         },
-                        icon = { Text("🏠", fontSize = 20.sp) },
-                        label = { Text("一键清理", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_ui_home),
+                                contentDescription = "手机清理",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        label = { Text("手机清理", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == 1,
                         onClick = { enterChildModeWithLockCheck() },
-                        icon = { Text(if (hasAdminPin && !adminUnlocked) "🔒" else "🔧", fontSize = 18.sp) },
-                        label = { Text("子女设置", fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                        icon = {
+                            Icon(
+                                painter = painterResource(if (hasAdminPin && !adminUnlocked) R.drawable.ic_ui_lock else R.drawable.ic_ui_settings),
+                                contentDescription = "子女管理",
+                                modifier = Modifier.size(21.dp)
+                            )
+                        },
+                        label = { Text("子女管理", fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                     )
                 }
             }
@@ -988,254 +1058,375 @@ fun ElderHomeScreen(
     onSecretEnterChildMode: () -> Unit
 ) {
     val context = LocalContext.current
-    var showWechatGuide by remember { mutableStateOf(false) }
-    var showAutoPayGuide by remember { mutableStateOf(false) }
+    var showWechatDialog by remember { mutableStateOf(false) }
+    var showAutoPayDialog by remember { mutableStateOf(false) }
+    var showAntiScamDialog by remember { mutableStateOf(false) }
 
     val usedRatio = if (snapshot.totalStorageBytes > 0) {
         (snapshot.usedStorageBytes.toFloat() / snapshot.totalStorageBytes.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val storageTight = snapshot.totalStorageBytes > 0L && usedRatio >= 0.85f
 
-    val storageHeadline = when {
-        scanning -> "正在检查手机空间..."
-        snapshot.totalStorageBytes == 0L -> "手机安全守护中"
-        usedRatio >= 0.85f -> "手机有点满了，建议点下面清理"
-        else -> "手机空间很充足"
+    val statusBadgeText = when {
+        scanning -> "检查中"
+        snapshot.totalStorageBytes == 0L -> "守护中"
+        storageTight -> "建议清理"
+        else -> "空间充足"
+    }
+
+    if (showWechatDialog) {
+        WechatCleanGuideDialog(onDismiss = { showWechatDialog = false })
+    }
+    if (showAutoPayDialog) {
+        AutoPayCheckGuideDialog(onDismiss = { showAutoPayDialog = false })
+    }
+    if (showAntiScamDialog) {
+        AntiScamHelpDialog(
+            emergencyName = emergencyName,
+            emergencyPhone = emergencyPhone,
+            onDismiss = { showAntiScamDialog = false }
+        )
+    }
+
+    // 共享 5 连点计数：首页正中安全区与底部放大版本区共用，防屏幕任意边角触控失灵
+    var secretTapCount by remember { mutableStateOf(0) }
+    var lastSecretTapMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(secretTapCount) {
+        if (secretTapCount > 0) {
+            delay(2500L)
+            secretTapCount = 0
+        }
+    }
+    fun handleSecretTap() {
+        val now = System.currentTimeMillis()
+        val next = if (now - lastSecretTapMs <= 2500L) secretTapCount + 1 else 1
+        lastSecretTapMs = now
+        if (next >= 5) {
+            secretTapCount = 0
+            onSecretEnterChildMode()
+        } else {
+            secretTapCount = next
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        Box(
+        // 顶部极简原生标题栏（无渐变、无设置图标防误触）
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(listOf(Color(0xFF15803D), Color(0xFF0F766E))),
-                    RoundedCornerShape(24.dp)
-                )
-                .padding(22.dp)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                var secretTapCount by remember { mutableStateOf(0) }
-                var lastSecretTapMs by remember { mutableStateOf(0L) }
-                LaunchedEffect(secretTapCount) {
-                    if (secretTapCount > 0) {
-                        delay(2500L)
-                        secretTapCount = 0
-                    }
-                }
+            Text(
+                text = "手机清理",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.TextPrimary
+            )
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = if (storageTight) UiTokens.WarnSoft else UiTokens.BrandSoft
+            ) {
                 Text(
-                    text = "手机安心清理",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        val now = System.currentTimeMillis()
-                        val next = if (now - lastSecretTapMs <= 2500L) secretTapCount + 1 else 1
-                        lastSecretTapMs = now
-                        if (next >= 5) {
-                            secretTapCount = 0
-                            onSecretEnterChildMode()
-                        } else {
-                            secretTapCount = next
-                        }
-                    }
-                )
-                if (hideChildTabOnHome && secretTapCount in 3..4) {
-                    Text(
-                        text = "再连点 ${5 - secretTapCount} 次进入子女设置",
-                        fontSize = 12.sp,
-                        color = Color(0xFFDCFCE7)
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = storageHeadline,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFEF08A)
-                )
-
-                Spacer(Modifier.height(16.dp))
-                LinearProgressIndicator(
-                    progress = { usedRatio },
-                    modifier = Modifier.fillMaxWidth().height(12.dp),
-                    color = if (usedRatio >= 0.85f) Color(0xFFFCA5A5) else Color(0xFFFDE047),
-                    trackColor = Color(0x44000000)
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        text = "剩余可用 ${SystemScanner.formatBytes(snapshot.availStorageBytes)}",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    if (hasUsageLive && !scanning) {
-                        Text(
-                            text = if (snapshot.totalCleanableBytes > 0L) {
-                                "可清 ${SystemScanner.formatBytes(snapshot.totalCleanableBytes)}"
-                            } else "很干净",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFEF08A)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "放心点：绝不删照片、微信聊天，也不动手机银行",
-                    fontSize = 14.sp,
-                    color = Color(0xFFDCFCE7)
+                    text = statusBadgeText,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (storageTight) UiTokens.Warn else UiTokens.BrandDark,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
-        // v7.3 大字释放空间成果卡片（长辈最关心“腾出了多少空间”，一眼看清）
-        val showBigFreedCard = !cleanState.running && lastCleanSummary != null &&
-            (lastCleanSummary.freedBytes >= 1024L * 1024L || lastCleanSummary.cleanedApps > 0)
-
-        if (showBigFreedCard && lastCleanSummary != null) {
-            Card(
+        // 主清理卡片：可用空间 + 清理成果 + 超大纯绿「一键清理」按钮
+        NativeCard(contentPadding = 20.dp) {
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFDCFCE7))
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.padding(18.dp)) {
+                Text(
+                    text = "手机可用空间",
+                    fontSize = 15.sp,
+                    color = UiTokens.TextSecondary
+                )
+                if (hasUsageLive && !scanning) {
+                    Text(
+                        text = if (snapshot.totalCleanableBytes > 0L) {
+                            "可清 ${SystemScanner.formatBytes(snapshot.totalCleanableBytes)}"
+                        } else "已很干净",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (snapshot.totalCleanableBytes > 0L) UiTokens.BrandDark else UiTokens.TextSecondary
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (snapshot.totalStorageBytes > 0L) {
+                    SystemScanner.formatBytes(snapshot.availStorageBytes)
+                } else if (scanning) "检查中..." else "--",
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.TextPrimary
+            )
+
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = { usedRatio },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = if (storageTight) UiTokens.Warn else UiTokens.Brand,
+                trackColor = UiTokens.NeutralWell
+            )
+
+            // 清理完成大字成果 或 操作提示（融入主卡，不割裂视觉）
+            val showBigFreedCard = !cleanState.running && lastCleanSummary != null &&
+                (lastCleanSummary.freedBytes >= 1024L * 1024L || lastCleanSummary.cleanedApps > 0)
+
+            if (showBigFreedCard && lastCleanSummary != null) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = UiTokens.BrandSoft
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (lastCleanSummary.cancelled) "已停止清理" else "清理完成",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = UiTokens.BrandDark
+                            )
+                            TextButton(
+                                onClick = { GuardStore.dismissCleanResultNotice() },
+                                modifier = Modifier.heightIn(min = 44.dp)
+                            ) {
+                                Text("知道了", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = UiTokens.BrandDark)
+                            }
+                        }
+                        if (lastCleanSummary.freedBytes >= 1024L * 1024L) {
+                            Text(
+                                text = "本次腾出 ${SystemScanner.formatBytes(lastCleanSummary.freedBytes)}",
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = UiTokens.TextPrimary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        } else if (lastCleanSummary.cleanedApps > 0) {
+                            Text(
+                                text = "已清理 ${lastCleanSummary.cleanedApps} 个软件缓存",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = UiTokens.TextPrimary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        val detailLine = buildString {
+                            if (lastCleanSummary.cleanedApps > 0) {
+                                append("清理 ${lastCleanSummary.cleanedApps} 个软件")
+                                if (lastCleanSummary.elapsedSec > 0L) append("（${lastCleanSummary.elapsedSec} 秒）")
+                            } else {
+                                append("已清理旧缩略图与系统日志")
+                            }
+                            if (lastCleanSummary.zeroApps > 0) append("，${lastCleanSummary.zeroApps} 个已为空")
+                            if (lastCleanSummary.skippedApps > 0) append("，${lastCleanSummary.skippedApps} 个已保护跳过")
+                            if (lastCleanSummary.failedApps > 0) append("，${lastCleanSummary.failedApps} 个未命中")
+                        }
+                        Text(
+                            text = detailLine,
+                            fontSize = 14.5.sp,
+                            color = UiTokens.TextSecondary,
+                            lineHeight = 20.sp
+                        )
+                    }
+                }
+            } else if (!bannerMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = UiTokens.BrandSoft
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (lastCleanSummary.cancelled) "已停止清理" else "清理完成啦！",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF15803D)
+                            text = bannerMessage,
+                            modifier = Modifier.weight(1f),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = UiTokens.TextPrimary,
+                            lineHeight = 22.sp
                         )
-                        TextButton(onClick = { GuardStore.dismissCleanResultNotice() }) {
-                            Text("知道了", fontSize = 15.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                        TextButton(
+                            onClick = { GuardStore.dismissCleanResultNotice() },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                            Text("知道了", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = UiTokens.BrandDark)
                         }
                     }
-                    if (lastCleanSummary.freedBytes >= 1024L * 1024L) {
-                        Text(
-                            text = "本次腾出 ${SystemScanner.formatBytes(lastCleanSummary.freedBytes)}",
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF14532D)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    } else if (lastCleanSummary.cleanedApps > 0) {
-                        Text(
-                            text = "已安全清理 ${lastCleanSummary.cleanedApps} 个软件",
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF14532D)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    val detailLine = buildString {
-                        if (lastCleanSummary.cleanedApps > 0) {
-                            append("共清理 ${lastCleanSummary.cleanedApps} 个软件缓存")
-                            if (lastCleanSummary.elapsedSec > 0L) append("（用时 ${lastCleanSummary.elapsedSec} 秒）")
-                        } else {
-                            append("已清理旧缩略图与系统日志")
-                        }
-                        if (lastCleanSummary.zeroApps > 0) append("；${lastCleanSummary.zeroApps} 个已为空")
-                        if (lastCleanSummary.skippedApps > 0) append("；${lastCleanSummary.skippedApps} 个已保护跳过")
-                        if (lastCleanSummary.failedApps > 0) append("；${lastCleanSummary.failedApps} 个没找到按钮，可在诊断日志看原因")
-                        append(" · 照片、微信和手机银行完好无损")
-                    }
-                    Text(
-                        text = detailLine,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF166534)
-                    )
                 }
             }
-            Spacer(Modifier.height(14.dp))
-        } else if (!bannerMessage.isNullOrBlank()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFDCFCE7))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+
+            if (cleanState.running) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = UiTokens.BrandSoft
                 ) {
-                    Text(
-                        text = bannerMessage,
-                        modifier = Modifier.weight(1f),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF14532D)
-                    )
-                    TextButton(onClick = { GuardStore.dismissCleanResultNotice() }) {
-                        Text("知道了", fontSize = 14.sp, color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                    Column(Modifier.padding(14.dp)) {
+                        val runningApp = cleanState.currentAppName.ifBlank { "准备中" }
+                        Text(
+                            text = "正在安全清理：$runningApp",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = UiTokens.TextPrimary,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        val stepText = if (cleanState.totalCount > 0) {
+                            "进度 ${cleanState.currentIndex} / ${cleanState.totalCount}（请保持亮屏，马上就好）"
+                        } else {
+                            "正在等待系统响应，请稍候..."
+                        }
+                        Text(
+                            text = stepText,
+                            fontSize = 13.5.sp,
+                            color = UiTokens.TextSecondary
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        if (cleanState.totalCount > 0) {
+                            val cleanProgress = (cleanState.currentIndex.toFloat() / cleanState.totalCount.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { cleanProgress },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                color = UiTokens.Brand,
+                                trackColor = Color.White
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                color = UiTokens.Brand,
+                                trackColor = Color.White
+                            )
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-        }
 
-        Button(
-            onClick = onStartClean,
-            enabled = !scanning && !cleanState.running,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 74.dp),
-            shape = RoundedCornerShape(20.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (!hasUsageLive) Color(0xFFEA580C) else Color(0xFF16A34A)
-            )
-        ) {
-            Text(
-                text = when {
-                    !hasUsageLive -> "请孩子帮忙完成首次设置"
-                    cleanState.running -> "正在清理中 (${cleanState.currentIndex}/${cleanState.totalCount})，请稍等..."
-                    else -> "点这里 · 一键清理手机"
-                },
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White
-            )
-        }
+            Spacer(Modifier.height(20.dp))
 
-        if (cleanState.running) {
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = {
-                    CacheCleanAccessibilityService.requestUserStop(context, bringAppToFront = false)
-                    onRefreshAfterCancel()
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                shape = RoundedCornerShape(14.dp)
+            val mainBtnColor = if (!hasUsageLive) UiTokens.Warn else UiTokens.Brand
+            Button(
+                onClick = onStartClean,
+                enabled = !scanning && !cleanState.running,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 68.dp),
+                shape = RoundedCornerShape(UiTokens.ButtonRadius),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = mainBtnColor,
+                    disabledContainerColor = mainBtnColor.copy(alpha = 0.58f),
+                    disabledContentColor = Color.White
+                )
             ) {
-                Text("停止清理", fontSize = 18.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                if (hasUsageLive && !cleanState.running) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_ui_clean),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    text = when {
+                        !hasUsageLive -> "请孩子帮忙完成设置"
+                        cleanState.running -> "正在清理 (${cleanState.currentIndex}/${cleanState.totalCount})..."
+                        else -> "一键清理"
+                    },
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+
+            if (cleanState.running) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        CacheCleanAccessibilityService.requestUserStop(context, bringAppToFront = false)
+                        onRefreshAfterCancel()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, UiTokens.DangerBorder)
+                ) {
+                    Text("停止清理", fontSize = 17.sp, color = UiTokens.Danger, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { handleSecretTap() }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (hideChildTabOnHome && secretTapCount in 3..4) {
+                        "再连点 ${5 - secretTapCount} 次进入子女管理"
+                    } else {
+                        "仅清理软件缓存，不删照片、微信和手机银行"
+                    },
+                    fontSize = 14.5.sp,
+                    fontWeight = if (hideChildTabOnHome && secretTapCount in 3..4) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (hideChildTabOnHome && secretTapCount in 3..4) UiTokens.BrandDark else UiTokens.TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (!latestCleanRecord.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "上次清理：$latestCleanRecord",
+                    fontSize = 13.sp,
+                    color = UiTokens.TextMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
-        if (!latestCleanRecord.isNullOrBlank()) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "上次清理：$latestCleanRecord",
-                fontSize = 13.5.sp,
-                color = Color(0xFF64748B),
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
+        Spacer(Modifier.height(20.dp))
 
-        Spacer(Modifier.height(16.dp))
-
-        // v8.0 长辈手机救急百宝箱（恢复大音量 / 断网查原因 / 手电筒 / 家庭大字卡）
+        // 日常工具 2×2 原生网格
         ElderRescueToolboxCard(
             torchOn = torchOn,
             onRestoreVolume = onRestoreVolume,
@@ -1244,187 +1435,157 @@ fun ElderHomeScreen(
             onOpenFamilyCard = onOpenFamilyCard
         )
 
-        Spacer(Modifier.height(14.dp))
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text("💬 清理微信垃圾（不丢照片和聊天）", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF065F46))
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = { showWechatGuide = !showWechatGuide },
-                        modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
-                    ) {
-                        Text(if (showWechatGuide) "收起步骤" else "看 3 步怎么点", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            context.packageManager.getLaunchIntentForPackage("com.tencent.mm")?.let {
-                                try { context.startActivity(it) } catch (_: Exception) {}
-                            }
-                        },
-                        modifier = Modifier.weight(0.9f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("打开微信", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF065F46))
-                    }
-                }
-                if (showWechatGuide) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "1. 打开微信 → 点右下角「我」→ 点「设置」\n2. 点「通用」→ 点「存储空间」\n3. 只点「缓存」旁边的绿色【清理】按钮！\n（放心，照片和聊天记录一条都不会少）",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF064E3B)
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text("💸 查查有没有偷偷扣费（关自动续费）", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9A3412))
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = { showAutoPayGuide = !showAutoPayGuide },
-                        modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
-                    ) {
-                        Text(if (showAutoPayGuide) "收起步骤" else "看 3 步怎么查", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            context.packageManager.getLaunchIntentForPackage("com.eg.android.AlipayGphone")?.let {
-                                try { context.startActivity(it) } catch (_: Exception) {}
-                            }
-                        },
-                        modifier = Modifier.weight(0.9f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("打开支付宝", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9A3412))
-                    }
-                }
-                if (showAutoPayGuide) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "【微信查扣费】\n" +
-                               "1. 微信 →「我」→「服务」→「钱包」\n" +
-                               "2. 点下方「支付设置」→「自动续费 / 扣费服务」\n" +
-                               "3. 不认识的保险、会员、短剧扣费点进去关闭！\n\n" +
-                               "【支付宝查扣费】\n" +
-                               "1. 支付宝 → 右下角「我的」→ 右上角「设置」\n" +
-                               "2. 点「支付设置」→「免密支付 / 自动扣款」\n" +
-                               "3. 不认识的代扣项目逐个关闭！",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF7C2D12)
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        var showAntiScamRules by remember { mutableStateOf(false) }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2))
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text("🚨 防诈骗急救 · 拿不准先问孩子", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (emergencyPhone.isNotBlank()) {
-                        Button(
-                            onClick = {
-                                try {
-                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyPhone")))
-                                } catch (_: Exception) {}
-                            },
-                            modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
-                        ) {
-                            Text("打给$emergencyName", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    } else {
-                        Button(
-                            onClick = { showAntiScamRules = !showAntiScamRules },
-                            modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
-                        ) {
-                            Text(if (showAntiScamRules) "收起口诀" else "看防骗3铁律", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:96110")))
-                            } catch (_: Exception) {}
-                        },
-                        modifier = Modifier.weight(0.9f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("打 96110", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
-                    }
-                }
-                if (emergencyPhone.isNotBlank()) {
-                    TextButton(
-                        onClick = { showAntiScamRules = !showAntiScamRules },
-                        modifier = Modifier.padding(top = 2.dp)
-                    ) {
-                        Text(
-                            text = if (showAntiScamRules) "收起防骗 3 条铁律" else "点这里看防骗 3 条保命铁律 ›",
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFB91C1C)
-                        )
-                    }
-                }
-                if (showAntiScamRules) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "1. 凡是让下载陌生软件、开「屏幕共享」的，100% 是骗子，立刻挂电话！\n" +
-                               "2. 凡是说银行卡涉嫌洗钱、要转到「安全账户」或念验证码的，100% 是骗子！\n" +
-                               "3. 遇到催着转账、理赔退款、说亲人出事的，先挂断给家人打电话核实！",
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF7F1D1D)
-                    )
-                }
-            }
-        }
-
         Spacer(Modifier.height(20.dp))
+
+        // 安全与帮助（统一收敛为 1 张干净原生列表卡，告别满屏彩色卡片）
+        Text(
+            text = "安全与帮助",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = UiTokens.TextSecondary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+        )
+        NativeCard(contentPadding = 0.dp) {
+            ElderHelpListRow(
+                iconRes = R.drawable.ic_ui_chat,
+                title = "微信空间清理",
+                subtitle = "不删照片和聊天，3 步释放空间",
+                iconTint = UiTokens.BrandDark,
+                onClick = { showWechatDialog = true }
+            )
+            HorizontalDivider(
+                color = UiTokens.Divider,
+                modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+            )
+            ElderHelpListRow(
+                iconRes = R.drawable.ic_ui_wallet,
+                title = "查扣费与自动续费",
+                subtitle = "关闭微信、支付宝陌生自动扣款",
+                iconTint = UiTokens.Warn,
+                onClick = { showAutoPayDialog = true }
+            )
+            HorizontalDivider(
+                color = UiTokens.Divider,
+                modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+            )
+            ElderHelpListRow(
+                iconRes = R.drawable.ic_ui_shield,
+                title = "防诈骗与紧急求助",
+                subtitle = if (emergencyPhone.isNotBlank()) "联系$emergencyName · 96110 反诈专线" else "防骗 3 条提醒 · 96110 反诈专线",
+                iconTint = UiTokens.Danger,
+                onClick = { showAntiScamDialog = true }
+            )
+        }
+
+        // 防边角失灵大热区版本栏（居中 56dp 高，底部额外留白 48dp 远离底边手势区，与中屏说明区均可连点 5 次进入）
+        Spacer(Modifier.height(28.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier.height(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (hideChildTabOnHome && secretTapCount in 3..4) {
+                    Text(
+                        text = "再连点 ${5 - secretTapCount} 次进入子女管理",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = UiTokens.BrandDark
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .heightIn(min = 56.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { handleSecretTap() }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = remember {
+                        val vn = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "9.2" } catch (_: Exception) { "9.2" }
+                        "安心超级卫士 v$vn · 离线本地版"
+                    },
+                    fontSize = 14.5.sp,
+                    color = UiTokens.TextMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        Spacer(Modifier.height(48.dp))
+    }
+}
+
+@Composable
+private fun ElderHelpListRow(
+    @DrawableRes iconRes: Int,
+    title: String,
+    subtitle: String,
+    iconTint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 68.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(UiTokens.NeutralWell),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.TextPrimary
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontSize = 14.sp,
+                color = UiTokens.TextSecondary
+            )
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_ui_chevron),
+            contentDescription = null,
+            tint = UiTokens.TextMuted,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
 @Composable
 fun StatusChip(label: String, ok: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, fontSize = 12.sp, color = Color(0xFF64748B))
+        Text(label, fontSize = 12.sp, color = UiTokens.TextSecondary)
         Spacer(Modifier.height(2.dp))
         Text(
-            text = if (ok) "● 就绪" else "○ 未开",
+            text = if (ok) "已就绪" else "未开启",
             fontSize = 12.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (ok) Color(0xFF15803D) else Color(0xFF94A3B8)
+            fontWeight = FontWeight.SemiBold,
+            color = if (ok) UiTokens.BrandDark else UiTokens.TextMuted
         )
     }
 }
@@ -1441,9 +1602,9 @@ fun GuardRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(title, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+            Text(title, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
             Spacer(Modifier.height(2.dp))
-            Text(desc, fontSize = 13.sp, color = Color(0xFF475569))
+            Text(desc, fontSize = 13.sp, color = UiTokens.TextSecondary, lineHeight = 18.sp)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }

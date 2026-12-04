@@ -4,26 +4,31 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.view.View
-import android.view.ViewParent
-import android.view.Window
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogWindowProvider
 
+/**
+ * 长辈首页「日常工具」2×2 原生网格（v9.0 去 AI 味版）：
+ * - 严格满足工信部适老化规范：每枚按钮高度 ≥ 82dp、文字 18sp 高对比、矢量图标无花哨渐变与 Emoji。
+ */
 @Composable
 fun ElderRescueToolboxCard(
     torchOn: Boolean,
@@ -32,94 +37,345 @@ fun ElderRescueToolboxCard(
     onToggleTorch: () -> Unit,
     onOpenFamilyCard: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                text = "🧰 手机救急小工具（一按就搞定）",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF0F172A)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "日常工具",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = UiTokens.TextSecondary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            NativeToolTile(
+                iconRes = R.drawable.ic_ui_volume,
+                label = "恢复音量",
+                active = false,
+                modifier = Modifier.weight(1f),
+                onClick = onRestoreVolume
             )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ToolboxBigButton(
-                    emoji = "🔊",
-                    label = "恢复大音量",
-                    containerColor = Color(0xFFFFF7ED),
-                    contentColor = Color(0xFF9A3412),
-                    modifier = Modifier.weight(1f),
-                    onClick = onRestoreVolume
-                )
-                ToolboxBigButton(
-                    emoji = "📶",
-                    label = "断网查原因",
-                    containerColor = Color(0xFFEFF6FF),
-                    contentColor = Color(0xFF1D4ED8),
-                    modifier = Modifier.weight(1f),
-                    onClick = onCheckNetwork
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ToolboxBigButton(
-                    emoji = "🔦",
-                    label = if (torchOn) "关闭手电筒" else "打开手电筒",
-                    containerColor = if (torchOn) Color(0xFFFEF08A) else Color(0xFFF8FAFC),
-                    contentColor = if (torchOn) Color(0xFF854D0E) else Color(0xFF334155),
-                    modifier = Modifier.weight(1f),
-                    onClick = onToggleTorch
-                )
-                ToolboxBigButton(
-                    emoji = "🪪",
-                    label = "家庭大字卡",
-                    containerColor = Color(0xFFECFDF5),
-                    contentColor = Color(0xFF065F46),
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenFamilyCard
-                )
-            }
+            NativeToolTile(
+                iconRes = R.drawable.ic_ui_wifi,
+                label = "网络检查",
+                active = false,
+                modifier = Modifier.weight(1f),
+                onClick = onCheckNetwork
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            NativeToolTile(
+                iconRes = R.drawable.ic_ui_torch,
+                label = if (torchOn) "关闭手电筒" else "手电筒",
+                active = torchOn,
+                modifier = Modifier.weight(1f),
+                onClick = onToggleTorch
+            )
+            NativeToolTile(
+                iconRes = R.drawable.ic_ui_card,
+                label = "家庭信息卡",
+                active = false,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenFamilyCard
+            )
         }
     }
 }
 
 @Composable
-private fun ToolboxBigButton(
-    emoji: String,
+private fun NativeToolTile(
+    @DrawableRes iconRes: Int,
     label: String,
-    containerColor: Color,
-    contentColor: Color,
+    active: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Button(
+    val bgColor = if (active) UiTokens.WarnSoft else UiTokens.CardBg
+    val borderColor = if (active) UiTokens.WarnBorder else UiTokens.CardBorder
+    val iconWellColor = if (active) Color(0xFFFDE6CC) else UiTokens.NeutralWell
+    val iconTint = if (active) UiTokens.Warn else UiTokens.TextPrimary
+    val textColor = if (active) UiTokens.Warn else UiTokens.TextPrimary
+
+    Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 66.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = containerColor),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+        modifier = modifier.heightIn(min = 84.dp),
+        shape = RoundedCornerShape(UiTokens.CardRadius),
+        color = bgColor,
+        border = BorderStroke(if (active) 1.5.dp else 1.dp, borderColor)
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text = emoji, fontSize = 22.sp)
-            Spacer(Modifier.height(2.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(iconWellColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = label,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = contentColor,
-                textAlign = TextAlign.Center
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1
             )
         }
     }
+}
+
+@Composable
+fun WechatCleanGuideDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = UiTokens.CardBg,
+        title = {
+            Text(
+                text = "微信空间清理",
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.TextPrimary
+            )
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = "按下面 3 步操作，只清微信缓存，照片和聊天记录一条都不会少：",
+                    fontSize = 16.sp,
+                    color = UiTokens.TextSecondary,
+                    lineHeight = 23.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "1. 打开微信，点右下角「我」，再点「设置」\n\n" +
+                        "2. 点「通用」，再点「存储空间」\n\n" +
+                        "3. 只点「缓存」旁边的绿色「清理」按钮",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = UiTokens.TextPrimary,
+                    lineHeight = 26.sp
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onDismiss()
+                    context.packageManager.getLaunchIntentForPackage("com.tencent.mm")?.let {
+                        try { context.startActivity(it) } catch (_: Exception) {}
+                    }
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Brand)
+            ) {
+                Text("打开微信", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("关闭", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = UiTokens.TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun AutoPayCheckGuideDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = UiTokens.CardBg,
+        title = {
+            Text(
+                text = "查扣费与自动续费",
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.TextPrimary
+            )
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = "微信查扣费",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = UiTokens.BrandDark
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "1. 打开微信 →「我」→「服务」→「钱包」\n" +
+                        "2. 点下方「支付设置」→「自动续费 / 扣费服务」\n" +
+                        "3. 不认识的保险、会员、短剧扣费点进去关闭",
+                    fontSize = 16.5.sp,
+                    color = UiTokens.TextPrimary,
+                    lineHeight = 24.sp
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "支付宝查扣费",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = UiTokens.AccentBlue
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "1. 打开支付宝 → 右下角「我的」→ 右上角「设置」\n" +
+                        "2. 点「支付设置」→「免密支付 / 自动扣款」\n" +
+                        "3. 不认识的代扣项目逐个关闭",
+                    fontSize = 16.5.sp,
+                    color = UiTokens.TextPrimary,
+                    lineHeight = 24.sp
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            context.packageManager.getLaunchIntentForPackage("com.tencent.mm")?.let {
+                                try { context.startActivity(it) } catch (_: Exception) {}
+                            }
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, UiTokens.CardBorder)
+                    ) {
+                        Text("打开微信", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            context.packageManager.getLaunchIntentForPackage("com.eg.android.AlipayGphone")?.let {
+                                try { context.startActivity(it) } catch (_: Exception) {}
+                            }
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, UiTokens.CardBorder)
+                    ) {
+                        Text("打开支付宝", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Brand)
+            ) {
+                Text("知道了", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+    )
+}
+
+@Composable
+fun AntiScamHelpDialog(
+    emergencyName: String,
+    emergencyPhone: String,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = UiTokens.CardBg,
+        title = {
+            Text(
+                text = "防诈骗与紧急求助",
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.DangerDark
+            )
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (emergencyPhone.isNotBlank()) {
+                    Button(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyPhone")))
+                            } catch (_: Exception) {}
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Danger)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_ui_phone),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("打给$emergencyName（$emergencyPhone）", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:96110")))
+                        } catch (_: Exception) {}
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, UiTokens.DangerBorder)
+                ) {
+                    Text("拨打 96110（全国反诈专线）", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = UiTokens.DangerDark)
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "防骗 3 条提醒",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = UiTokens.TextPrimary
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "1. 凡是让下载陌生软件、开启「屏幕共享」的，都是骗子，立刻挂断。\n\n" +
+                        "2. 凡是说银行卡涉案、要转到「安全账户」或念短信验证码的，都是骗子。\n\n" +
+                        "3. 遇到催着转账、客服退款或说亲人出事的，先挂电话找家人核实。",
+                    fontSize = 16.5.sp,
+                    color = UiTokens.TextPrimary,
+                    lineHeight = 24.sp
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Brand)
+            ) {
+                Text("关闭", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+    )
 }
 
 @Composable
@@ -130,19 +386,21 @@ fun NetworkDiagnosisDialog(
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = UiTokens.CardBg,
         title = {
             Text(
                 text = report.headline,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (report.isHealthy) Color(0xFF15803D) else Color(0xFFDC2626)
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (report.isHealthy) UiTokens.BrandDark else UiTokens.Danger
             )
         },
         text = {
             Text(
                 text = report.detail,
-                fontSize = 16.sp,
-                color = Color(0xFF1E293B)
+                fontSize = 17.sp,
+                color = UiTokens.TextPrimary,
+                lineHeight = 25.sp
             )
         },
         confirmButton = {
@@ -152,15 +410,17 @@ fun NetworkDiagnosisDialog(
                         onDismiss()
                         ElderRescueTools.openNetworkFixSettings(context, report.action)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Brand)
                 ) {
-                    Text(report.actionLabel, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(report.actionLabel, fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("知道了", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("知道了", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = UiTokens.TextSecondary)
             }
         }
     )
@@ -174,21 +434,26 @@ fun VolumeDndGuideDialog(
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("已恢复媒体声音 · 发现开启了勿扰", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
-        text = { Text(message, fontSize = 15.5.sp, color = Color(0xFF334155)) },
+        containerColor = UiTokens.CardBg,
+        title = { Text("已恢复媒体声音 · 发现开启了勿扰", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = UiTokens.TextPrimary) },
+        text = { Text(message, fontSize = 16.5.sp, color = UiTokens.TextSecondary, lineHeight = 24.sp) },
         confirmButton = {
             Button(
                 onClick = {
                     onDismiss()
                     try { context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) } catch (_: Exception) {}
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Warn)
             ) {
-                Text("去关勿扰模式", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("去关勿扰模式", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("知道了", fontSize = 15.sp) }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("知道了", fontSize = 16.sp, color = UiTokens.TextSecondary)
+            }
         }
     )
 }
@@ -201,36 +466,45 @@ fun FamilyBigCardDialog(
     wifiName: String,
     wifiPassword: String,
     medicalNote: String = "",
-    hideChildTabOnHome: Boolean = false,
+    hideChildTabOnHome: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val hasAnyInfo = emergencyPhone.isNotBlank() || homeAddress.isNotBlank() || wifiName.isNotBlank() || medicalNote.isNotBlank()
 
-    // v8.2：打开家庭大字卡自动调至 100% 满亮度（户外打车给司机看地址/看病极清晰），关闭自动还原
-    // 注意：AlertDialog 是独立 Window，只改 Activity 窗口在部分 ROM 上不生效，必须两个窗口一起调
-    val rootView = LocalView.current
+    // 打开家庭信息卡自动调至 100% 满亮度（户外打车给司机看地址/看病清晰），关闭自动还原
     DisposableEffect(Unit) {
-        val activityWindow = (context as? Activity)?.window
-        val dialogWindow = findDialogWindow(rootView)
-        val prevActivity = activityWindow?.attributes?.screenBrightness
-        val prevDialog = dialogWindow?.attributes?.screenBrightness
-        applyWindowBrightness(activityWindow, 1.0f)
-        applyWindowBrightness(dialogWindow, 1.0f)
+        val window = (context as? Activity)?.window
+        val prevBrightness = window?.attributes?.screenBrightness
+        if (window != null) {
+            try {
+                val lp = window.attributes
+                lp.screenBrightness = 1.0f
+                window.attributes = lp
+            } catch (_: Exception) {
+            }
+        }
         onDispose {
-            if (prevActivity != null) applyWindowBrightness(activityWindow, prevActivity)
-            if (prevDialog != null) applyWindowBrightness(dialogWindow, prevDialog)
+            if (window != null && prevBrightness != null) {
+                try {
+                    val lp = window.attributes
+                    lp.screenBrightness = prevBrightness
+                    window.attributes = lp
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = UiTokens.CardBg,
         title = {
             Text(
-                text = "🪪 家庭常用大字卡",
+                text = "家庭信息卡",
                 fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF0F172A)
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.TextPrimary
             )
         },
         text = {
@@ -238,37 +512,38 @@ fun FamilyBigCardDialog(
                 if (!hasAnyInfo) {
                     Text(
                         text = if (hideChildTabOnHome) {
-                            "还没填写家庭信息哦！\n\n请让孩子在主页顶部连点「手机安心清理」5 次进「子女设置 → 设置与锁 → 家庭大字卡」填好家庭住址、电话和家里 Wi-Fi，以后打车或亲戚连网点开就能直接看大字！"
+                            "暂未填写家庭信息。\n\n请让孩子滑到首页最底部，连续点击灰色版本号 5 次进入「子女管理 → 设置 → 家庭信息卡」填好住址、电话与家里 Wi-Fi。"
                         } else {
-                            "还没填写家庭信息哦！\n\n请让孩子进「子女设置 → 设置与锁 → 家庭大字卡」填好家庭住址、电话和家里 Wi-Fi，以后打车、找人帮忙或亲戚连 Wi-Fi 点开就能直接看大字！"
+                            "暂未填写家庭信息。\n\n请让孩子进入「子女管理 → 设置 → 家庭信息卡」填好住址、电话与家里 Wi-Fi。"
                         },
-                        fontSize = 16.sp,
-                        color = Color(0xFF475569)
+                        fontSize = 17.sp,
+                        color = UiTokens.TextSecondary,
+                        lineHeight = 25.sp
                     )
                 } else {
                     if (homeAddress.isNotBlank()) {
-                        BigCardField(title = "🏠 家庭住址", value = homeAddress, accent = Color(0xFF065F46))
+                        BigCardField(title = "家庭住址", value = homeAddress, accent = UiTokens.BrandDark)
                         Spacer(Modifier.height(12.dp))
                     }
                     if (emergencyPhone.isNotBlank()) {
-                        BigCardField(title = "📞 紧急联系（$emergencyName）", value = emergencyPhone, accent = Color(0xFFDC2626))
-                        Spacer(Modifier.height(6.dp))
+                        BigCardField(title = "紧急联系（$emergencyName）", value = emergencyPhone, accent = UiTokens.Danger)
+                        Spacer(Modifier.height(8.dp))
                         Button(
                             onClick = {
                                 try {
                                     context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyPhone")))
                                 } catch (_: Exception) {}
                             },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                            colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Danger)
                         ) {
-                            Text("一键拨打给$emergencyName", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("拨打给$emergencyName", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                         Spacer(Modifier.height(12.dp))
                     }
                     if (medicalNote.isNotBlank()) {
-                        BigCardField(title = "🏥 医疗备忘（血型/过敏/慢病）", value = medicalNote, accent = Color(0xFFB91C1C))
+                        BigCardField(title = "医疗备忘（血型/过敏/慢病）", value = medicalNote, accent = UiTokens.DangerDark)
                         Spacer(Modifier.height(12.dp))
                     }
                     if (wifiName.isNotBlank()) {
@@ -277,7 +552,7 @@ fun FamilyBigCardDialog(
                         } else {
                             "名称：$wifiName"
                         }
-                        BigCardField(title = "📶 家里 Wi-Fi", value = wifiText, accent = Color(0xFF1D4ED8))
+                        BigCardField(title = "家里 Wi-Fi", value = wifiText, accent = UiTokens.AccentBlue)
                     }
                 }
             }
@@ -285,9 +560,11 @@ fun FamilyBigCardDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D))
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = UiTokens.Brand)
             ) {
-                Text("关闭大字卡", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("关闭", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
     )
@@ -295,38 +572,22 @@ fun FamilyBigCardDialog(
 
 @Composable
 private fun BigCardField(title: String, value: String, accent: Color) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC))
+        shape = RoundedCornerShape(12.dp),
+        color = UiTokens.PageBg,
+        border = BorderStroke(1.dp, UiTokens.CardBorder)
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = accent)
+            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = accent)
             Spacer(Modifier.height(4.dp))
-            Text(text = value, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A), lineHeight = 30.sp)
+            Text(
+                text = value,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold,
+                color = UiTokens.TextPrimary,
+                lineHeight = 31.sp
+            )
         }
     }
-}
-
-/** 安全地设置窗口亮度覆盖值（-1 表示跟随系统），失败静默忽略 */
-private fun applyWindowBrightness(window: Window?, value: Float) {
-    if (window == null) return
-    try {
-        val lp = window.attributes
-        lp.screenBrightness = value
-        window.attributes = lp
-    } catch (_: Exception) {
-    }
-}
-
-/** 从 Compose 视图向上找承载 Dialog 的窗口（AlertDialog 与 Activity 不是同一个 Window） */
-private fun findDialogWindow(view: View): Window? {
-    var parent: ViewParent? = view.parent
-    while (parent != null) {
-        if (parent is DialogWindowProvider) {
-            return try { parent.window } catch (_: Exception) { null }
-        }
-        parent = parent.parent
-    }
-    return null
 }

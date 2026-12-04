@@ -93,20 +93,6 @@ object SecurityAuditTools {
         }
     }
 
-    /**
-     * 常见正规第三方浏览器（家人主动装的）：默认浏览器是它们属于正常使用，不能报「被劫持」，
-     * 否则长辈会收到一次纯属虚惊的红色警报。真正要抓的是陌生劫持类桌面/浏览器。
-     */
-    private val TRUSTED_BROWSERS = setOf(
-        "com.tencent.mtt",          // QQ 浏览器
-        "com.microsoft.emmx",       // Microsoft Edge
-        "org.mozilla.firefox",      // Firefox
-        "com.brave.browser",        // Brave
-        "com.opera.browser",        // Opera
-        "mark.via",                 // Via 浏览器
-        "com.android.chrome"        // Chrome（通常为系统更新应用，这里兜底）
-    )
-
     fun isSuspiciousDefaultApp(
         packageName: String,
         isSystemApp: Boolean,
@@ -116,7 +102,6 @@ object SecurityAuditTools {
         if (packageName.isBlank() || packageName == "android" || packageName == selfPackage) return false
         if (isSystemApp) return false
         if (packageName in customProtected) return false
-        if (packageName in TRUSTED_BROWSERS) return false
         if (IroncladWhitelist.isTrustedFamilyApp(packageName, selfPackage, customProtected)) return false
         return true
     }
